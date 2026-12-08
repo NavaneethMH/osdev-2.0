@@ -36,7 +36,7 @@ $(BUILD_DIR)/kernel.o: kernel.c block.h disk.h heap.h gdt.h elf.h pci.h display.
 $(BUILD_DIR)/block.o: block.c block.h disk.h | $(BUILD_DIR)
 	$(CC) $(CFLAGS) -c $< -o $@
 
-$(BUILD_DIR)/display.o: display.c display.h | $(BUILD_DIR)
+$(BUILD_DIR)/display.o: display.c display.h framebuffer.h font8x16.h | $(BUILD_DIR)
 	$(CC) $(CFLAGS) -c $< -o $@
 
 $(BUILD_DIR)/keyboard.o: keyboard.c keyboard.h | $(BUILD_DIR)
@@ -137,4 +137,3 @@ recovery-run: iso
 
 clean:
 	rm -rf $(BUILD_DIR)
-
