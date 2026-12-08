@@ -22,6 +22,10 @@
 #define MAX_TRACKED_PAGES 256U
 #define PAGING_MAPPED_LIMIT 0x02000000U /* First 32 MiB identity-mapped. */
 #define VM_DYNAMIC_TABLES 8U
+#define FRAMEBUFFER_VIRTUAL_BASE 0xE0000000U
+#define FRAMEBUFFER_MAX_PAGE_TABLES VM_DYNAMIC_TABLES
+#define FRAMEBUFFER_VIRTUAL_SIZE \
+    (FRAMEBUFFER_MAX_PAGE_TABLES * 0x400000U)
 #define VM_TEST_VIRTUAL_ADDRESS 0x40000000U
 #define USER_CODE_ADDRESS 0x40000000U
 #define USER_STACK_ADDRESS (USER_CODE_ADDRESS + PAGE_SIZE)
@@ -193,6 +197,7 @@ static unsigned int memory_region_count = 0;
 static int memory_map_available = 0;
 static int memory_map_truncated = 0;
 static struct framebuffer_info boot_framebuffer;
+static unsigned int framebuffer_virtual_address = 0U;
 static struct page_range page_ranges[MAX_MEMORY_REGIONS];
 static unsigned int page_range_count = 0;
 static unsigned int current_range = 0;
@@ -215,6 +220,8 @@ static unsigned int user_address_space_directory[1024]
 static unsigned int user_address_space_table[1024]
     __attribute__((aligned(4096)));
 static unsigned int dynamic_page_tables[VM_DYNAMIC_TABLES][1024]
+    __attribute__((aligned(4096)));
+static unsigned int framebuffer_page_tables[FRAMEBUFFER_MAX_PAGE_TABLES][1024]
     __attribute__((aligned(4096)));
 static unsigned int dynamic_page_table_directory[VM_DYNAMIC_TABLES];
 static int dynamic_page_table_used[VM_DYNAMIC_TABLES];
@@ -540,6 +547,38 @@ static void show_framebuffer_info(void)
         put_char(')');
     }
     put_char('\n');
+}
+
+static void run_graphics_demo(void)
+{
+    if (!display_is_graphical()) {
+        put_string("Graphics demo unavailable: framebuffer is not mapped.\n");
+        return;
+    }
+
+    /* The demo uses fixed coordinates; clear old shell text before drawing. */
+    display_clear();
+    unsigned int left = 20U;
+    unsigned int y = 96U;
+    unsigned int width = boot_framebuffer.width > 40U
+        ? (boot_framebuffer.width - 40U) / 3U : 1U;
+    display_draw_text(left, 64U, "FRAMEBUFFER DRAWING DEMO",
+                      DISPLAY_COLOR_WHITE, DISPLAY_COLOR_BLACK);
+    display_fill_rect(left, y, width, 42U, DISPLAY_COLOR_RED);
+    display_fill_rect(left + width + 4U, y, width, 42U,
+                      DISPLAY_COLOR_GREEN);
+    display_fill_rect(left + (width + 4U) * 2U, y, width, 42U,
+                      DISPLAY_COLOR_BLUE);
+    display_draw_text(left, y + 54U, "RED", DISPLAY_COLOR_WHITE,
+                      DISPLAY_COLOR_BLACK);
+    display_draw_text(left + width + 4U, y + 54U, "GREEN",
+                      DISPLAY_COLOR_WHITE, DISPLAY_COLOR_BLACK);
+    display_draw_text(left + (width + 4U) * 2U, y + 54U, "BLUE",
+                      DISPLAY_COLOR_WHITE, DISPLAY_COLOR_BLACK);
+    for (unsigned int i = 0U; i < 16U; ++i) {
+        display_draw_pixel(left + i, y + 104U, DISPLAY_COLOR_WHITE);
+    }
+    put_string("Graphics drawing demo displayed.\n");
 }
 
 static const char *task_state_name(enum task_state state)
@@ -1136,6 +1175,54 @@ static unsigned int free_pages(void)
     return total >= active_page_count ? total - active_page_count : 0U;
 }
 
+static void map_framebuffer_for_kernel(void)
+{
+    framebuffer_virtual_address = 0U;
+    if (boot_framebuffer.status != FRAMEBUFFER_VALID) {
+        return;
+    }
+
+    unsigned long long length =
+        ((unsigned long long)boot_framebuffer.byte_length_high << 32) |
+        boot_framebuffer.byte_length_low;
+    unsigned int offset = boot_framebuffer.address_low & (PAGE_SIZE - 1U);
+    unsigned long long physical_base =
+        (unsigned long long)(boot_framebuffer.address_low & ~(PAGE_SIZE - 1U));
+    unsigned long long span = length + offset;
+    unsigned long long page_count = (span + PAGE_SIZE - 1U) / PAGE_SIZE;
+    unsigned long long table_count = (page_count + 1023ULL) / 1024ULL;
+    unsigned int first_directory = FRAMEBUFFER_VIRTUAL_BASE >> 22;
+
+    if (page_count == 0ULL || table_count > FRAMEBUFFER_MAX_PAGE_TABLES ||
+        first_directory + (unsigned int)table_count > 1024U) {
+        return;
+    }
+
+    for (unsigned int table = 0U; table < (unsigned int)table_count; ++table) {
+        for (unsigned int entry = 0U; entry < 1024U; ++entry) {
+            unsigned long long page_index =
+                (unsigned long long)table * 1024ULL + entry;
+            if (page_index < page_count) {
+                unsigned long long physical = physical_base +
+                    page_index * PAGE_SIZE;
+                if (physical > 0xFFFFF000ULL) {
+                    return;
+                }
+                framebuffer_page_tables[table][entry] =
+                    (unsigned int)physical | 0x03U;
+            } else {
+                framebuffer_page_tables[table][entry] = 0U;
+            }
+        }
+    }
+
+    for (unsigned int table = 0U; table < (unsigned int)table_count; ++table) {
+        page_directory[first_directory + table] =
+            (unsigned int)&framebuffer_page_tables[table][0] | 0x03U;
+    }
+    framebuffer_virtual_address = FRAMEBUFFER_VIRTUAL_BASE + offset;
+}
+
 /* Identity-map the first PAGING_MAPPED_LIMIT bytes using 4 KiB pages.
    Must be called after initialize_page_allocator() so that the kernel
    and stack are already placed. */
@@ -1167,6 +1254,8 @@ static void initialize_paging(void)
         /* Present | Read/Write; supervisor-only (US bit is clear). */
         page_directory[table] = table_address | 0x03U;
     }
+
+    map_framebuffer_for_kernel();
 
     /* Load page directory base and enable paging. */
     __asm__ volatile ("mov %0, %%cr3" : : "r"((unsigned int)page_directory));
@@ -1225,6 +1314,9 @@ static int vm_map_page_flags(unsigned int virtual_address,
                              unsigned int flags)
 {
     if (!paging_enabled || virtual_address < PAGING_MAPPED_LIMIT ||
+        (virtual_address >= FRAMEBUFFER_VIRTUAL_BASE &&
+         virtual_address < FRAMEBUFFER_VIRTUAL_BASE +
+                           FRAMEBUFFER_VIRTUAL_SIZE) ||
         (virtual_address & (PAGE_SIZE - 1U)) != 0U ||
         (physical_address & (PAGE_SIZE - 1U)) != 0U ||
         physical_address >= PAGING_MAPPED_LIMIT) {
@@ -4760,7 +4852,7 @@ static void run_command(void)
     }
 
     if (command_is("help")) {
-        put_string("Commands: help, about, taskinfo, taskdemo, sleepdemo, preemptdemo, meminfo, mmap, pages, paging, vminfo, vmtest, pfdemo, heapinfo, heapcheck, heapdemo, alloc, free [address], uptime, pci, mouseinfo, fbinfo, diskinfo, fsinfo, disktest, df, fscheck <file>, fsck, fsbounds, clear, echo <text>, ring3demo, syscalldemo, usermemdemo, elfdemo, addrspacedemo, install hello|filedemo, run <app>\n");
+        put_string("Commands: help, about, taskinfo, taskdemo, sleepdemo, preemptdemo, meminfo, mmap, pages, paging, vminfo, vmtest, pfdemo, heapinfo, heapcheck, heapdemo, alloc, free [address], uptime, pci, mouseinfo, fbinfo, gfxdemo, diskinfo, fsinfo, disktest, df, fscheck <file>, fsck, fsbounds, clear, echo <text>, ring3demo, syscalldemo, usermemdemo, elfdemo, addrspacedemo, install hello|filedemo, run <app>\n");
         put_string("Apps: install hello or install filedemo saves a sample ELF; run <name> loads <name>.elf from the current directory.\n");
         put_string("App file syscalls: open(name, flags), read(handle, buffer, count), write(handle, buffer, count), close(handle). Flags: read=1, write=2, create=4, truncate=8. Each I/O call is limited to 128 bytes.\n");
         put_string("Files: ls, mkdir <name>, cd <name|..|/>, pwd, rmdir <name>, rename <old> <new>\n");
@@ -4815,6 +4907,8 @@ static void run_command(void)
         show_mouse_info();
     } else if (command_is("fbinfo")) {
         show_framebuffer_info();
+    } else if (command_is("gfxdemo")) {
+        run_graphics_demo();
     } else if (command_is("meminfo")) {
         show_memory_info();
     } else if (command_is("mmap")) {
@@ -5526,7 +5620,7 @@ void kernel_main(unsigned int boot_magic, unsigned int info_address)
     initialize_task_model();
     (void)heap_initialize();
     int file_store_result = initialize_file_store();
-    display_initialize();
+    display_initialize(&boot_framebuffer, framebuffer_virtual_address);
     put_string("TinyOS shell. Type help for commands.\n");
     if (file_store_result == 0) {
         put_string("Persistent file store ready.\n");
@@ -5573,4 +5667,3 @@ void kernel_main(unsigned int boot_magic, unsigned int info_address)
         }
     }
 }
-
