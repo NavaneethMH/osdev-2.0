@@ -7,6 +7,9 @@
 #define VGA_ATTRIBUTE 0x0F00U
 #define TEXT_CELL_WIDTH (FONT_WIDTH + 1U)
 #define TEXT_CELL_HEIGHT FONT_HEIGHT
+#define POINTER_WIDTH 9U
+#define POINTER_HEIGHT 13U
+#define PIXEL_BYTES_MAX 4U
 
 static volatile unsigned short *const vga_video =
     (volatile unsigned short *)0xB8000U;
@@ -27,6 +30,23 @@ static unsigned int text_column = 0U;
 static unsigned int text_row = 0U;
 static unsigned int text_columns = 0U;
 static unsigned int text_rows = 0U;
+static int pointer_active;
+static int pointer_drawn;
+static unsigned int pointer_x;
+static unsigned int pointer_y;
+static unsigned int pointer_saved_width;
+static unsigned int pointer_saved_height;
+static unsigned char pointer_saved[POINTER_HEIGHT][POINTER_WIDTH][PIXEL_BYTES_MAX];
+static int caret_drawn;
+static unsigned int caret_x;
+static unsigned int caret_y;
+
+static const char *const pointer_shape[POINTER_HEIGHT] = {
+    "#........", "##.......", "#X#......", "#XX#.....",
+    "#XXX#....", "#XXXX#...", "#XXXXX#..", "#XXXXXX#.",
+    "#XXXXXXX#", "#XXX#....", "#X#X#....", "##.#X#...",
+    "#...#X#.."
+};
 
 static const unsigned char *glyph_for(char character)
 {
@@ -70,12 +90,106 @@ static void put_pixel_unchecked(unsigned int x, unsigned int y,
     }
 }
 
+static void pointer_hide(void)
+{
+    if (!pointer_drawn) {
+        return;
+    }
+    unsigned int bytes_per_pixel = (framebuffer_bits_per_pixel + 7U) / 8U;
+    for (unsigned int row = 0U; row < pointer_saved_height; ++row) {
+        for (unsigned int column = 0U; column < pointer_saved_width; ++column) {
+            unsigned long long offset =
+                (unsigned long long)(pointer_y + row) * framebuffer_pitch +
+                (unsigned long long)(pointer_x + column) * bytes_per_pixel;
+            volatile unsigned char *destination = framebuffer_pixels + offset;
+            for (unsigned int byte = 0U; byte < bytes_per_pixel; ++byte) {
+                destination[byte] = pointer_saved[row][column][byte];
+            }
+        }
+    }
+    pointer_drawn = 0;
+}
+
+static void pointer_show(void)
+{
+    if (!graphical || !pointer_active || pointer_drawn ||
+        pointer_x >= framebuffer_width || pointer_y >= framebuffer_height) {
+        return;
+    }
+    unsigned int bytes_per_pixel = (framebuffer_bits_per_pixel + 7U) / 8U;
+    pointer_saved_width = framebuffer_width - pointer_x;
+    pointer_saved_height = framebuffer_height - pointer_y;
+    if (pointer_saved_width > POINTER_WIDTH) {
+        pointer_saved_width = POINTER_WIDTH;
+    }
+    if (pointer_saved_height > POINTER_HEIGHT) {
+        pointer_saved_height = POINTER_HEIGHT;
+    }
+    for (unsigned int row = 0U; row < pointer_saved_height; ++row) {
+        for (unsigned int column = 0U; column < pointer_saved_width; ++column) {
+            unsigned long long offset =
+                (unsigned long long)(pointer_y + row) * framebuffer_pitch +
+                (unsigned long long)(pointer_x + column) * bytes_per_pixel;
+            volatile unsigned char *source = framebuffer_pixels + offset;
+            for (unsigned int byte = 0U; byte < bytes_per_pixel; ++byte) {
+                pointer_saved[row][column][byte] = source[byte];
+            }
+            char pixel = pointer_shape[row][column];
+            if (pixel == '#') {
+                put_pixel_unchecked(pointer_x + column, pointer_y + row,
+                                    DISPLAY_COLOR_BLACK);
+            } else if (pixel == 'X') {
+                put_pixel_unchecked(pointer_x + column, pointer_y + row,
+                                    DISPLAY_COLOR_WHITE);
+            }
+        }
+    }
+    pointer_drawn = 1;
+}
+
+static void caret_hide(void)
+{
+    if (!caret_drawn) {
+        return;
+    }
+    for (unsigned int column = 0U; column < FONT_WIDTH - 1U; ++column) {
+        unsigned int x = caret_x + column;
+        unsigned int y = caret_y + FONT_HEIGHT - 1U;
+        if (x < framebuffer_width && y < framebuffer_height) {
+            put_pixel_unchecked(x, y, DISPLAY_COLOR_BLACK);
+        }
+    }
+    caret_drawn = 0;
+}
+
+static void caret_show(void)
+{
+    if (!graphical || text_columns == 0U || text_rows == 0U) {
+        return;
+    }
+    if (text_row >= text_rows) {
+        text_row = text_rows - 1U;
+    }
+    caret_x = text_column * TEXT_CELL_WIDTH;
+    caret_y = text_row * TEXT_CELL_HEIGHT;
+    if (caret_x >= framebuffer_width || caret_y + FONT_HEIGHT > framebuffer_height) {
+        return;
+    }
+    for (unsigned int column = 0U; column < FONT_WIDTH - 1U; ++column) {
+        put_pixel_unchecked(caret_x + column, caret_y + FONT_HEIGHT - 1U,
+                            DISPLAY_COLOR_WHITE);
+    }
+    caret_drawn = 1;
+}
+
 void display_draw_pixel(unsigned int x, unsigned int y, unsigned int color)
 {
     if (!graphical || x >= framebuffer_width || y >= framebuffer_height) {
         return;
     }
+    pointer_hide();
     put_pixel_unchecked(x, y, color);
+    pointer_show();
 }
 
 void display_fill_rect(unsigned int x, unsigned int y,
@@ -92,24 +206,34 @@ void display_fill_rect(unsigned int x, unsigned int y,
     if (height > framebuffer_height - y) {
         height = framebuffer_height - y;
     }
+    pointer_hide();
     for (unsigned int row = 0U; row < height; ++row) {
         for (unsigned int column = 0U; column < width; ++column) {
             put_pixel_unchecked(x + column, y + row, color);
         }
     }
+    pointer_show();
 }
 
 static void draw_glyph(unsigned int x, unsigned int y, char character,
                        unsigned int foreground, unsigned int background)
 {
     const unsigned char *glyph = glyph_for(character);
-    display_fill_rect(x, y, TEXT_CELL_WIDTH, TEXT_CELL_HEIGHT, background);
+    for (unsigned int row = 0U; row < TEXT_CELL_HEIGHT; ++row) {
+        for (unsigned int column = 0U; column < TEXT_CELL_WIDTH; ++column) {
+            if (x + column < framebuffer_width && y + row < framebuffer_height) {
+                put_pixel_unchecked(x + column, y + row, background);
+            }
+        }
+    }
     for (unsigned int row = 0U; row < FONT_HEIGHT; ++row) {
         for (unsigned int column = 0U; column < FONT_WIDTH; ++column) {
             if ((glyph[row] & (1U << (7U - column))) == 0U) {
                 continue;
             }
-            display_draw_pixel(x + column, y + row, foreground);
+            if (x + column < framebuffer_width && y + row < framebuffer_height) {
+                put_pixel_unchecked(x + column, y + row, foreground);
+            }
         }
     }
 }
@@ -120,6 +244,8 @@ void display_draw_text(unsigned int x, unsigned int y, const char *text,
     if (!graphical || text == 0) {
         return;
     }
+    pointer_hide();
+    caret_hide();
     while (*text != '\0' && x < framebuffer_width) {
         if (*text == '\n') {
             y += TEXT_CELL_HEIGHT;
@@ -136,6 +262,7 @@ void display_draw_text(unsigned int x, unsigned int y, const char *text,
         }
         ++text;
     }
+    pointer_show();
 }
 
 static void framebuffer_scroll(void)
@@ -200,6 +327,9 @@ void display_initialize(const struct framebuffer_info *framebuffer,
         text_rows = framebuffer_height / TEXT_CELL_HEIGHT;
         text_column = 0U;
         text_row = 0U;
+        pointer_active = 0;
+        pointer_drawn = 0;
+        caret_drawn = 0;
         display_clear();
     } else {
         vga_cursor = 0U;
@@ -215,10 +345,17 @@ int display_is_graphical(void)
 void display_clear(void)
 {
     if (graphical) {
-        display_fill_rect(0U, 0U, framebuffer_width, framebuffer_height,
-                          DISPLAY_COLOR_BLACK);
+        pointer_hide();
+        caret_hide();
+        for (unsigned int y = 0U; y < framebuffer_height; ++y) {
+            for (unsigned int x = 0U; x < framebuffer_width; ++x) {
+                put_pixel_unchecked(x, y, DISPLAY_COLOR_BLACK);
+            }
+        }
         text_column = 0U;
         text_row = 0U;
+        caret_show();
+        pointer_show();
         return;
     }
     for (unsigned int i = 0U; i < VGA_CELLS; ++i) {
@@ -246,10 +383,15 @@ void display_put_char(char character)
         return;
     }
 
+    pointer_hide();
+    caret_hide();
+
     if (character == '\n') {
         text_column = 0U;
         ++text_row;
         framebuffer_scroll();
+        caret_show();
+        pointer_show();
         return;
     }
     if (character == '\b') {
@@ -259,11 +401,15 @@ void display_put_char(char character)
             --text_row;
             text_column = text_columns - 1U;
         } else {
+            caret_show();
+            pointer_show();
             return;
         }
         draw_glyph(text_column * TEXT_CELL_WIDTH,
                    text_row * TEXT_CELL_HEIGHT, ' ',
                    DISPLAY_COLOR_WHITE, DISPLAY_COLOR_BLACK);
+        caret_show();
+        pointer_show();
         return;
     }
     draw_glyph(text_column * TEXT_CELL_WIDTH,
@@ -275,4 +421,18 @@ void display_put_char(char character)
         ++text_row;
         framebuffer_scroll();
     }
+    caret_show();
+    pointer_show();
+}
+
+void display_pointer_move(unsigned int x, unsigned int y)
+{
+    if (!graphical) {
+        return;
+    }
+    pointer_hide();
+    pointer_x = x;
+    pointer_y = y;
+    pointer_active = 1;
+    pointer_show();
 }

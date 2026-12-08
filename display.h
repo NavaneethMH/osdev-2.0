@@ -19,6 +19,7 @@ void display_fill_rect(unsigned int x, unsigned int y,
                        unsigned int color);
 void display_draw_text(unsigned int x, unsigned int y, const char *text,
                        unsigned int foreground, unsigned int background);
+void display_pointer_move(unsigned int x, unsigned int y);
 int display_is_graphical(void);
 
 #endif

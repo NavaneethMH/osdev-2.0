@@ -508,6 +508,45 @@ static void show_mouse_info(void)
     put_char('\n');
 }
 
+static void poll_mouse_pointer(int mouse_enabled, int *last_relative_x,
+                               int *last_relative_y, unsigned int *pointer_x,
+                               unsigned int *pointer_y)
+{
+    if (!mouse_enabled || !display_is_graphical()) {
+        return;
+    }
+
+    struct mouse_state state;
+    mouse_get_state(&state);
+    if (!state.available) {
+        return;
+    }
+    int delta_x = state.relative_x - *last_relative_x;
+    int delta_y = state.relative_y - *last_relative_y;
+    *last_relative_x = state.relative_x;
+    *last_relative_y = state.relative_y;
+    if (delta_x == 0 && delta_y == 0) {
+        return;
+    }
+
+    int next_x = (int)*pointer_x + delta_x;
+    int next_y = (int)*pointer_y + delta_y;
+    if (next_x < 0) {
+        next_x = 0;
+    } else if ((unsigned int)next_x >= boot_framebuffer.width) {
+        next_x = (int)boot_framebuffer.width - 1;
+    }
+    if (next_y < 0) {
+        next_y = 0;
+    } else if ((unsigned int)next_y >= boot_framebuffer.height) {
+        next_y = (int)boot_framebuffer.height - 1;
+    }
+
+    *pointer_x = (unsigned int)next_x;
+    *pointer_y = (unsigned int)next_y;
+    display_pointer_move(*pointer_x, *pointer_y);
+}
+
 static void show_framebuffer_info(void)
 {
     put_string("Framebuffer: ");
@@ -5621,6 +5660,13 @@ void kernel_main(unsigned int boot_magic, unsigned int info_address)
     (void)heap_initialize();
     int file_store_result = initialize_file_store();
     display_initialize(&boot_framebuffer, framebuffer_virtual_address);
+    unsigned int pointer_x = boot_framebuffer.width / 2U;
+    unsigned int pointer_y = boot_framebuffer.height / 2U;
+    int last_mouse_relative_x = 0;
+    int last_mouse_relative_y = 0;
+    if (mouse_result && display_is_graphical()) {
+        display_pointer_move(pointer_x, pointer_y);
+    }
     put_string("TinyOS shell. Type help for commands.\n");
     if (file_store_result == 0) {
         put_string("Persistent file store ready.\n");
@@ -5640,8 +5686,12 @@ void kernel_main(unsigned int boot_magic, unsigned int info_address)
     for (;;) {
         /* Block until the keyboard IRQ1 handler has buffered a character. */
         while (!keyboard_has_input()) {
+            poll_mouse_pointer(mouse_result, &last_mouse_relative_x,
+                               &last_mouse_relative_y, &pointer_x, &pointer_y);
             __asm__ volatile ("hlt");
         }
+        poll_mouse_pointer(mouse_result, &last_mouse_relative_x,
+                           &last_mouse_relative_y, &pointer_x, &pointer_y);
 
         char character = keyboard_read_char();
 
