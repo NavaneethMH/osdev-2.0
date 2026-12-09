@@ -1858,6 +1858,7 @@ static int desktop_terminal_command_allowed(void)
            command_is("clear") || command_starts_with("cd ") ||
            command_is("users") || command_is("whoami") ||
            command_starts_with("stat ") || command_starts_with("chmod ") ||
+           command_starts_with("chown ") ||
            command_starts_with("permcheck ") ||
            command_starts_with("cat ") || command_starts_with("touch ") ||
            command_starts_with("write ") || command_starts_with("mkdir ") ||
@@ -6901,12 +6902,13 @@ static void run_command(void)
     }
 
     if (command_is("help")) {
-        put_string("Commands: help, about, users, whoami, passwd [root|guest], login, logout, lock, stat <entry>, permcheck <entry>, chmod <mode> <entry>, taskinfo, taskdemo, sleepdemo, preemptdemo, meminfo, mmap, pages, paging, vminfo, vmtest, pfdemo, heapinfo, heapcheck, heapdemo, alloc, free [address], uptime, pci, mouseinfo, fbinfo, gfxdemo, uidemo, desktop, diskinfo, fsinfo, disktest, df, fscheck <file>, fsck, fsbounds, clear, echo <text>, ring3demo, syscalldemo, usermemdemo, elfdemo, addrspacedemo, install hello|filedemo, run <app>\n");
+        put_string("Commands: help, about, users, whoami, passwd [root|guest], login, logout, lock, stat <entry>, permcheck <entry>, chmod <mode> <entry>, chown <root|guest> <entry>, taskinfo, taskdemo, sleepdemo, preemptdemo, meminfo, mmap, pages, paging, vminfo, vmtest, pfdemo, heapinfo, heapcheck, heapdemo, alloc, free [address], uptime, pci, mouseinfo, fbinfo, gfxdemo, uidemo, desktop, diskinfo, fsinfo, disktest, df, fscheck <file>, fsck, fsbounds, clear, echo <text>, ring3demo, syscalldemo, usermemdemo, elfdemo, addrspacedemo, install hello|filedemo, run <app>\n");
         put_string("Apps: install hello or install filedemo saves a sample ELF; run <name> loads <name>.elf from the current directory.\n");
         put_string("App file syscalls: open(name, flags), read(handle, buffer, count), write(handle, buffer, count), close(handle). Flags: read=1, write=2, create=4, truncate=8. Each I/O call is limited to 128 bytes.\n");
         put_string("Files: ls, mkdir <name>, cd <name|..|/>, pwd, rmdir <name>, rename <old> <new>\n");
         put_string("       touch <name>, write <name> <text>, cat <name>, rm <name>, cp <source> <destination>, df\n");
         put_string("       chmod <mode> <entry> changes permissions (root only); mode is octal, e.g. 0640.\n");
+        put_string("       chown <root|guest> <entry> changes owner and primary group (root only).\n");
         put_string("       permcheck <entry> shows which owner/group/other permissions the guest account would receive.\n");
         put_string("       File access uses owner/group/other rwx permissions; new files use 0644, directories 0755.\n");
         put_string("Accounts: passwd [root|guest] sets a password; login authenticates after logout or reboot.\n");
@@ -7119,6 +7121,73 @@ static void run_command(void)
                             put_string(name);
                             put_string(" ");
                             put_file_mode(mode_value);
+                            put_char('\n');
+                        }
+                    }
+                }
+            }
+        }
+    } else if (command_starts_with("chown ")) {
+        const char *args = command_args_after("chown ");
+        char owner_name[6];
+        char entry_name[FILENAME_MAX_LEN + 1U];
+        unsigned int owner_length = 0U;
+        unsigned int entry_length = 0U;
+        if (session_uid != ACCOUNT_UID_ROOT) {
+            put_string("Permission denied: chown requires root.\n");
+        } else if (!file_store_ready) {
+            report_file_store_unavailable();
+        } else if (args == 0) {
+            put_string("Usage: chown <root|guest> <entry-name>\n");
+        } else {
+            while (args[owner_length] != '\0' && args[owner_length] != ' ') {
+                ++owner_length;
+            }
+            const char *entry_start = args + owner_length;
+            while (*entry_start == ' ') ++entry_start;
+            while (entry_start[entry_length] != '\0' &&
+                   entry_start[entry_length] != ' ') ++entry_length;
+            const char *extra = entry_start + entry_length;
+            while (*extra == ' ') ++extra;
+            if (owner_length == 0U || owner_length >= sizeof(owner_name) ||
+                entry_length == 0U || entry_length > FILENAME_MAX_LEN ||
+                *extra != '\0') {
+                put_string("Usage: chown <root|guest> <entry-name>\n");
+            } else {
+                for (unsigned int i = 0U; i < owner_length; ++i) {
+                    owner_name[i] = args[i];
+                }
+                owner_name[owner_length] = '\0';
+                for (unsigned int i = 0U; i < entry_length; ++i) {
+                    entry_name[i] = entry_start[i];
+                }
+                entry_name[entry_length] = '\0';
+                const struct user_account *owner = account_by_name(owner_name);
+                if (owner == 0 || !file_name_valid(entry_name)) {
+                    put_string("Invalid owner or entry name. Use root or guest.\n");
+                } else {
+                    int idx = entry_find(entry_name, current_directory);
+                    if (idx < 0) {
+                        put_string("Entry not found: ");
+                        put_string(entry_name);
+                        put_char('\n');
+                    } else {
+                        file_entry_copy(&file_entry_backup, &files[idx]);
+                        files[idx].owner_uid = owner->uid;
+                        files[idx].owner_gid = owner->gid;
+                        int result = filesystem_save_metadata_change(
+                            (unsigned int)idx, &file_entry_backup);
+                        if (result < 0) {
+                            put_string("chown failed: ");
+                            put_string(file_store_error_message(result));
+                            put_char('\n');
+                        } else {
+                            put_string("Ownership updated: ");
+                            put_string(entry_name);
+                            put_string(" uid=");
+                            put_unsigned(owner->uid);
+                            put_string(" gid=");
+                            put_unsigned(owner->gid);
                             put_char('\n');
                         }
                     }
@@ -7703,9 +7772,8 @@ rename_done:;
                             } else {
                                 if (!file_parent_allows(current_directory,
                                                         session_uid, session_gid,
-                                                        FILE_ACCESS_WRITE |
                                                         FILE_ACCESS_EXECUTE)) {
-                                    put_string("Permission denied: cannot write entries here.\n");
+                                    put_string("Permission denied: cannot search this directory.\n");
                                     goto write_done;
                                 }
                                 int idx = entry_find(name_buf, current_directory);
@@ -7721,6 +7789,14 @@ rename_done:;
                                                          session_gid,
                                                          FILE_ACCESS_WRITE)) {
                                     put_string("Permission denied: file is not writable.\n");
+                                    idx = -2;
+                                }
+                                if (idx == -1 &&
+                                    !file_parent_allows(current_directory,
+                                                        session_uid, session_gid,
+                                                        FILE_ACCESS_WRITE |
+                                                        FILE_ACCESS_EXECUTE)) {
+                                    put_string("Permission denied: cannot create entries here.\n");
                                     idx = -2;
                                 }
                                 if (idx == -1) {
