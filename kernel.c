@@ -76,6 +76,7 @@
 #define AUTH_FLOW_LOGIN_PASSWORD 2U
 #define AUTH_FLOW_PASSWORD_NEW 3U
 #define AUTH_FLOW_PASSWORD_CONFIRM 4U
+#define AUTH_FLOW_LOCK_PASSWORD 5U
 #define FILE_PARENT_ROOT 0xFFU
 #define ENTRY_TYPE_FILE 0U
 #define ENTRY_TYPE_DIRECTORY 1U
@@ -6037,6 +6038,30 @@ static void auth_handle_character(char character)
         }
         return;
     }
+    if (auth_flow == AUTH_FLOW_LOCK_PASSWORD) {
+        unsigned char candidate[AUTH_DIGEST_SIZE];
+        struct account_credential *credential =
+            &account_credentials[auth_target_index];
+        password_hash(auth_input, credential->salt, candidate);
+        int accepted = bytes_equal_constant_time(candidate,
+                                                  credential->digest,
+                                                  AUTH_DIGEST_SIZE);
+        secure_zero(candidate, sizeof(candidate));
+        if (accepted) {
+            auth_flow = AUTH_FLOW_NONE;
+            auth_clear_secrets();
+            clear_screen();
+            put_string("Session unlocked for ");
+            put_string(user_accounts[auth_target_index].name);
+            put_string(".\n");
+            show_prompt();
+        } else {
+            auth_clear_input();
+            put_string("Incorrect password.\n");
+            put_string("Password to unlock (input hidden): ");
+        }
+        return;
+    }
     if (auth_flow == AUTH_FLOW_PASSWORD_NEW) {
         if (auth_input_length < AUTH_PASSWORD_MIN) {
             put_string("Password is too short; use at least 8 characters.\n");
@@ -6071,6 +6096,23 @@ static void auth_logout(void)
     process_uid = ACCOUNT_UID_ROOT;
     process_gid = ACCOUNT_GID_ROOT;
     auth_begin_login();
+}
+
+static void auth_begin_lock(void)
+{
+    int index = account_index_by_uid(session_uid);
+    if (login_required || index < 0 || !account_password_is_set((unsigned int)index)) {
+        put_string("Set a password for the current account before locking.\n");
+        return;
+    }
+    auth_target_index = (unsigned int)index;
+    auth_flow = AUTH_FLOW_LOCK_PASSWORD;
+    auth_username_visible = 0;
+    auth_clear_secrets();
+    clear_screen();
+    put_string("TINYOS LOCKED\nAccount: ");
+    put_string(user_accounts[auth_target_index].name);
+    put_string("\nEnter the account password to unlock (input hidden): ");
 }
 
 static void show_memory_info(void)
@@ -6859,7 +6901,7 @@ static void run_command(void)
     }
 
     if (command_is("help")) {
-        put_string("Commands: help, about, users, whoami, passwd [root|guest], login, logout, stat <entry>, permcheck <entry>, chmod <mode> <entry>, taskinfo, taskdemo, sleepdemo, preemptdemo, meminfo, mmap, pages, paging, vminfo, vmtest, pfdemo, heapinfo, heapcheck, heapdemo, alloc, free [address], uptime, pci, mouseinfo, fbinfo, gfxdemo, uidemo, desktop, diskinfo, fsinfo, disktest, df, fscheck <file>, fsck, fsbounds, clear, echo <text>, ring3demo, syscalldemo, usermemdemo, elfdemo, addrspacedemo, install hello|filedemo, run <app>\n");
+        put_string("Commands: help, about, users, whoami, passwd [root|guest], login, logout, lock, stat <entry>, permcheck <entry>, chmod <mode> <entry>, taskinfo, taskdemo, sleepdemo, preemptdemo, meminfo, mmap, pages, paging, vminfo, vmtest, pfdemo, heapinfo, heapcheck, heapdemo, alloc, free [address], uptime, pci, mouseinfo, fbinfo, gfxdemo, uidemo, desktop, diskinfo, fsinfo, disktest, df, fscheck <file>, fsck, fsbounds, clear, echo <text>, ring3demo, syscalldemo, usermemdemo, elfdemo, addrspacedemo, install hello|filedemo, run <app>\n");
         put_string("Apps: install hello or install filedemo saves a sample ELF; run <name> loads <name>.elf from the current directory.\n");
         put_string("App file syscalls: open(name, flags), read(handle, buffer, count), write(handle, buffer, count), close(handle). Flags: read=1, write=2, create=4, truncate=8. Each I/O call is limited to 128 bytes.\n");
         put_string("Files: ls, mkdir <name>, cd <name|..|/>, pwd, rmdir <name>, rename <old> <new>\n");
@@ -6868,6 +6910,7 @@ static void run_command(void)
         put_string("       permcheck <entry> shows which owner/group/other permissions the guest account would receive.\n");
         put_string("       File access uses owner/group/other rwx permissions; new files use 0644, directories 0755.\n");
         put_string("Accounts: passwd [root|guest] sets a password; login authenticates after logout or reboot.\n");
+        put_string("       lock clears the display until the current account password is entered.\n");
         put_string("       fscheck <file> validates disk metadata, cluster links, and file data.\n");
         put_string("       fsck checks the full filesystem; fsck repair previews orphan cleanup; fsbounds checks full-disk and invalid-bound handling without disk writes.\n");
         put_string("Files persist on disk; 16 entries, 15-char names, up to 32768 chars per file.\n");
@@ -6928,6 +6971,8 @@ static void run_command(void)
         } else {
             auth_logout();
         }
+    } else if (command_is("lock")) {
+        auth_begin_lock();
     } else if (command_is("users")) {
         put_string("Accounts:\n");
         for (unsigned int i = 0U; i < ACCOUNT_COUNT; ++i) {
