@@ -189,6 +189,20 @@ extern unsigned char ring3_syscall_message_end[];
 
 static char command[COMMAND_MAX];
 static unsigned int command_length = 0;
+#define DESKTOP_TERMINAL_OUTPUT_MAX 1024U
+#define DESKTOP_TERMINAL_INPUT_MAX 120U
+static int desktop_terminal_capture = 0;
+static char desktop_terminal_output[DESKTOP_TERMINAL_OUTPUT_MAX];
+static unsigned int desktop_terminal_output_length = 0U;
+static int command_is(const char *expected);
+static int command_starts_with(const char *prefix);
+static void run_command(void);
+static void show_prompt(void);
+static unsigned int entries_in_directory(unsigned char parent);
+static unsigned int mouse_pointer_x = 0U;
+static unsigned int mouse_pointer_y = 0U;
+static int last_mouse_relative_x = 0;
+static int last_mouse_relative_y = 0;
 static unsigned int memory_lower_kib = 0;
 static unsigned int memory_upper_kib = 0;
 static int memory_info_available = 0;
@@ -376,7 +390,14 @@ static void clear_screen(void)
 
 static void put_char(char character)
 {
-    display_put_char(character);
+    if (desktop_terminal_capture) {
+        if (desktop_terminal_output_length < DESKTOP_TERMINAL_OUTPUT_MAX - 1U) {
+            desktop_terminal_output[desktop_terminal_output_length++] = character;
+            desktop_terminal_output[desktop_terminal_output_length] = '\0';
+        }
+    } else {
+        display_put_char(character);
+    }
     serial_write_char(character);
 }
 
@@ -620,6 +641,617 @@ static void run_graphics_demo(void)
     put_string("Graphics drawing demo displayed.\n");
 }
 
+static void draw_color_picker(unsigned int selected, unsigned int panel_x,
+                              unsigned int panel_width,
+                              unsigned int button_width,
+                              unsigned int button_y)
+{
+    static const char *const labels[3] = { "RED", "GREEN", "BLUE" };
+    static const unsigned int colors[3] = {
+        DISPLAY_COLOR_RED, DISPLAY_COLOR_GREEN, DISPLAY_COLOR_BLUE
+    };
+    const unsigned int button_height = 54U;
+    const unsigned int gap = 12U;
+
+    for (unsigned int index = 0U; index < 3U; ++index) {
+        unsigned int x = panel_x + 24U + index * (button_width + gap);
+        display_fill_rect(x, button_y, button_width, button_height,
+                          index == selected ? DISPLAY_COLOR_WHITE : 0x707880U);
+        display_fill_rect(x + 3U, button_y + 3U, button_width - 6U,
+                          button_height - 6U, colors[index]);
+        display_draw_text(x + 12U, button_y + 18U, labels[index],
+                          DISPLAY_COLOR_WHITE, colors[index]);
+    }
+
+    unsigned int preview_y = button_y + 82U;
+    display_fill_rect(panel_x + 24U, preview_y, panel_width - 48U, 70U,
+                      0x303840U);
+    display_fill_rect(panel_x + 28U, preview_y + 4U,
+                      panel_width - 56U, 62U, colors[selected]);
+    display_draw_text(panel_x + 40U, preview_y + 25U,
+                      "SELECTED COLOR", DISPLAY_COLOR_WHITE, colors[selected]);
+    display_draw_text(panel_x + 24U, preview_y + 86U,
+                      "Click a color. Press Q to return to the shell.",
+                      DISPLAY_COLOR_WHITE, DISPLAY_COLOR_BLACK);
+}
+
+static void run_color_picker_demo(void)
+{
+    if (!display_is_graphical()) {
+        put_string("UI demo unavailable: framebuffer is not mapped.\n");
+        return;
+    }
+    if (boot_framebuffer.width < 360U || boot_framebuffer.height < 300U) {
+        put_string("UI demo unavailable: framebuffer is too small.\n");
+        return;
+    }
+
+    unsigned int panel_width = boot_framebuffer.width - 40U;
+    if (panel_width > 640U) {
+        panel_width = 640U;
+    }
+    unsigned int panel_x = (boot_framebuffer.width - panel_width) / 2U;
+    unsigned int panel_y = (boot_framebuffer.height - 270U) / 2U;
+    unsigned int gap = 12U;
+    unsigned int button_width = (panel_width - 48U - gap * 2U) / 3U;
+    unsigned int button_y = panel_y + 64U;
+    unsigned int selected = 0U;
+    unsigned int previous_left_presses;
+    struct mouse_state state;
+    mouse_get_state(&state);
+    previous_left_presses = state.left_presses;
+
+    display_clear();
+    display_fill_rect(panel_x, panel_y, panel_width, 270U, 0x202830U);
+    display_fill_rect(panel_x, panel_y, panel_width, 42U, 0x384450U);
+    display_draw_text(panel_x + 20U, panel_y + 13U,
+                      "TINYOS COLOR PICKER", DISPLAY_COLOR_WHITE, 0x384450U);
+    draw_color_picker(selected, panel_x, panel_width,
+                      button_width, button_y);
+
+    for (;;) {
+        poll_mouse_pointer(state.available, &last_mouse_relative_x,
+                           &last_mouse_relative_y, &mouse_pointer_x,
+                           &mouse_pointer_y);
+        mouse_get_state(&state);
+        if (state.available && state.left_presses != previous_left_presses) {
+            previous_left_presses = state.left_presses;
+            for (unsigned int index = 0U; index < 3U; ++index) {
+                unsigned int left = panel_x + 24U +
+                    index * (button_width + gap);
+                unsigned int right = left + button_width;
+                if (mouse_pointer_x >= left && mouse_pointer_x < right &&
+                    mouse_pointer_y >= button_y &&
+                    mouse_pointer_y < button_y + 54U) {
+                    selected = index;
+                    draw_color_picker(selected, panel_x, panel_width,
+                                      button_width, button_y);
+                    break;
+                }
+            }
+        }
+
+        if (keyboard_has_input()) {
+            char key = keyboard_read_char();
+            if (key == 'q' || key == 'Q') {
+                break;
+            }
+        } else {
+            __asm__ volatile ("hlt");
+        }
+    }
+
+    display_clear();
+    put_string("Interactive color picker closed.\n");
+}
+
+struct desktop_window {
+    unsigned int x;
+    unsigned int y;
+    unsigned int width;
+    unsigned int height;
+    int open;
+};
+
+static void desktop_draw_frame(const struct desktop_window *window,
+                               unsigned int index, int focused)
+{
+    unsigned int title_color = focused ? 0x40576AU : 0x344450U;
+    unsigned int body_color = 0x1D2933U;
+    unsigned int close_x = window->x + window->width - 30U;
+    const char *title = index == 0U ? "TINYOS TERMINAL" : "FILE BROWSER";
+
+    display_fill_rect(window->x - 2U, window->y - 2U,
+                      window->width + 4U, window->height + 4U,
+                      focused ? 0xB8C6D0U : 0x738390U);
+    display_fill_rect(window->x, window->y, window->width,
+                      window->height, body_color);
+    display_fill_rect(window->x, window->y, window->width, 34U,
+                      title_color);
+    display_draw_text(window->x + 12U, window->y + 10U, title,
+                      DISPLAY_COLOR_WHITE, title_color);
+    display_fill_rect(close_x, window->y + 5U, 24U, 24U,
+                      DISPLAY_COLOR_RED);
+    display_draw_text(close_x + 8U, window->y + 9U, "X",
+                      DISPLAY_COLOR_WHITE, DISPLAY_COLOR_RED);
+}
+
+static void desktop_draw_terminal(const struct desktop_window *window,
+                                 int focused)
+{
+    desktop_draw_frame(window, 0U, focused);
+    unsigned int max_columns = (window->width - 24U) / 8U;
+    unsigned int visible_rows = (window->height - 92U) / 18U;
+    unsigned int output_y = window->y + 44U;
+    unsigned int max_output_y = window->y + window->height - 45U;
+    if (visible_rows > 12U) visible_rows = 12U;
+    if (max_columns > 58U) max_columns = 58U;
+    if (max_columns > 0U && visible_rows > 0U) {
+        display_fill_rect(window->x + 8U, output_y,
+                          window->width - 16U, max_output_y - output_y,
+                          0x111A21U);
+        unsigned int start = 0U;
+        unsigned int lines = 0U;
+        for (unsigned int i = desktop_terminal_output_length; i > 0U; --i) {
+            if (desktop_terminal_output[i - 1U] == '\n') {
+                ++lines;
+                if (lines >= visible_rows) {
+                    start = i;
+                    break;
+                }
+            }
+        }
+        char line[60];
+        unsigned int line_length = 0U;
+        unsigned int row = 0U;
+        for (unsigned int i = start; i <= desktop_terminal_output_length &&
+             row < visible_rows; ++i) {
+            char character = i == desktop_terminal_output_length ? '\n' :
+                             desktop_terminal_output[i];
+            if (character == '\n') {
+                line[line_length] = '\0';
+                display_draw_text(window->x + 14U,
+                    output_y + row * 18U, line,
+                    DISPLAY_COLOR_WHITE, 0x111A21U);
+                ++row;
+                line_length = 0U;
+            } else if (line_length < max_columns && line_length < 59U) {
+                line[line_length++] = character;
+            }
+        }
+    }
+
+    unsigned int input_y = window->y + window->height - 34U;
+    display_fill_rect(window->x + 8U, input_y - 2U,
+                      window->width - 16U, 26U, 0x263B4DU);
+    display_draw_text(window->x + 14U, input_y + 3U, "tinyos>",
+                      DISPLAY_COLOR_WHITE, 0x263B4DU);
+    unsigned int input_columns = (window->width - 86U) / 8U;
+    unsigned int input_start = command_length > input_columns
+        ? command_length - input_columns : 0U;
+    unsigned int input_length = command_length - input_start;
+    if (input_length > 59U) input_length = 59U;
+    char input[60];
+    for (unsigned int i = 0U; i < input_length; ++i) {
+        input[i] = command[input_start + i];
+    }
+    input[input_length] = '\0';
+    display_draw_text(window->x + 78U, input_y + 3U, input,
+                      DISPLAY_COLOR_WHITE, 0x263B4DU);
+}
+
+static void desktop_current_path(char path[256])
+{
+    unsigned char segments[MAX_FILES];
+    unsigned int count = 0U;
+    unsigned char directory = current_directory;
+    unsigned int length = 0U;
+    path[length++] = '/';
+    while (directory != FILE_PARENT_ROOT && count < MAX_FILES) {
+        if (directory >= MAX_FILES || !files[directory].used) break;
+        segments[count++] = directory;
+        directory = files[directory].parent;
+    }
+    while (count > 0U) {
+        const char *name = files[segments[--count]].name;
+        for (unsigned int i = 0U; name[i] != '\0' && length < 253U; ++i) {
+            path[length++] = name[i];
+        }
+        if (length < 254U) path[length++] = '/';
+    }
+    path[length] = '\0';
+}
+
+static unsigned int desktop_browser_visible_rows(
+    const struct desktop_window *window)
+{
+    unsigned int rows = (window->height - 112U) / 20U;
+    return rows == 0U ? 1U : rows;
+}
+
+static void desktop_draw_browser(const struct desktop_window *window,
+                                 int focused, int selected_file,
+                                 unsigned int scroll)
+{
+    desktop_draw_frame(window, 1U, focused);
+    if (!file_store_ready) {
+        display_draw_text(window->x + 14U, window->y + 52U,
+                          "File store is unavailable.",
+                          DISPLAY_COLOR_WHITE, 0x1D2933U);
+        return;
+    }
+
+    if (selected_file >= 0 && selected_file < (int)MAX_FILES &&
+        files[selected_file].used && !files[selected_file].is_directory) {
+        display_fill_rect(window->x + window->width - 82U,
+                          window->y + 42U, 68U, 22U, 0x2D7180U);
+        display_draw_text(window->x + window->width - 74U,
+                          window->y + 49U, "BACK",
+                          DISPLAY_COLOR_WHITE, 0x2D7180U);
+        display_draw_text(window->x + 14U, window->y + 50U,
+                          files[selected_file].name,
+                          DISPLAY_COLOR_WHITE, 0x1D2933U);
+        unsigned int preview_y = window->y + 76U;
+        unsigned int preview_height = window->height - 112U;
+        unsigned int columns = (window->width - 32U) / 8U;
+        unsigned int rows = preview_height / 18U;
+        if (columns > 58U) columns = 58U;
+        display_fill_rect(window->x + 8U, preview_y,
+                          window->width - 16U, preview_height, 0x111A21U);
+        char line[60];
+        unsigned int line_length = 0U;
+        unsigned int row = 0U;
+        const char *content = files[selected_file].content;
+        for (unsigned int i = 0U; ; ++i) {
+            char character = content[i];
+            if (character == '\0' || character == '\n' ||
+                line_length >= columns) {
+                line[line_length] = '\0';
+                if (row < rows) {
+                    display_draw_text(window->x + 14U,
+                        preview_y + row * 18U, line,
+                        DISPLAY_COLOR_WHITE, 0x111A21U);
+                }
+                ++row;
+                line_length = 0U;
+                if (character == '\0' || row >= rows) break;
+                if (character == '\n') continue;
+            }
+            line[line_length++] = character;
+        }
+        return;
+    }
+
+    char path[256];
+    desktop_current_path(path);
+    display_draw_text(window->x + 78U, window->y + 50U, path,
+                      DISPLAY_COLOR_WHITE, 0x1D2933U);
+    unsigned int list_y = window->y + 74U;
+    unsigned int rows = desktop_browser_visible_rows(window);
+    unsigned int row = 0U;
+    display_fill_rect(window->x + 8U, list_y - 2U,
+                      window->width - 16U, rows * 20U + 4U, 0x111A21U);
+    for (unsigned int ordinal = scroll; ordinal < scroll + rows; ++ordinal) {
+        int slot = -1;
+        unsigned int seen = 0U;
+        for (unsigned int i = 0U; i < MAX_FILES; ++i) {
+            if (files[i].used && files[i].parent == current_directory) {
+                if (seen == ordinal) {
+                    slot = (int)i;
+                    break;
+                }
+                ++seen;
+            }
+        }
+        if (slot < 0) break;
+        unsigned int y = list_y + row * 20U;
+        display_fill_rect(window->x + 10U, y,
+                          window->width - 20U, 19U,
+                          (row & 1U) ? 0x1D2933U : 0x26343FU);
+        display_draw_text(window->x + 16U, y + 2U,
+                          files[slot].name, DISPLAY_COLOR_WHITE,
+                          (row & 1U) ? 0x1D2933U : 0x26343FU);
+        if (files[slot].is_directory) {
+            display_draw_text(window->x + window->width - 28U,
+                              y + 2U, ">", DISPLAY_COLOR_WHITE,
+                              (row & 1U) ? 0x1D2933U : 0x26343FU);
+        }
+        ++row;
+    }
+    display_fill_rect(window->x + 10U, window->y + 42U,
+                      58U, 22U, 0x2D7180U);
+    display_draw_text(window->x + 17U, window->y + 49U, "UP",
+                      DISPLAY_COLOR_WHITE, 0x2D7180U);
+    display_fill_rect(window->x + 10U, window->y + window->height - 28U,
+                      62U, 20U, 0x2D7180U);
+    display_draw_text(window->x + 16U,
+                      window->y + window->height - 23U, "PREV",
+                      DISPLAY_COLOR_WHITE, 0x2D7180U);
+    display_fill_rect(window->x + window->width - 72U,
+                      window->y + window->height - 28U,
+                      62U, 20U, 0x2D7180U);
+    display_draw_text(window->x + window->width - 64U,
+                      window->y + window->height - 23U, "NEXT",
+                      DISPLAY_COLOR_WHITE, 0x2D7180U);
+}
+
+static void draw_desktop_scene(struct desktop_window windows[2],
+                               unsigned int focused, int selected_file,
+                               unsigned int browser_scroll)
+{
+    unsigned int screen_width = boot_framebuffer.width;
+    unsigned int screen_height = boot_framebuffer.height;
+    display_fill_rect(0U, 0U, screen_width, screen_height, 0x142B3AU);
+    display_fill_rect(0U, 0U, screen_width, 34U, 0x263B4DU);
+    display_draw_text(16U, 10U, "TINYOS DESKTOP",
+                      DISPLAY_COLOR_WHITE, 0x263B4DU);
+    display_fill_rect(0U, screen_height - 30U, screen_width, 30U,
+                      0x263B4DU);
+    display_draw_text(16U, screen_height - 22U,
+                      "Terminal + Files | Tab focus | Q return",
+                      DISPLAY_COLOR_WHITE, 0x263B4DU);
+
+    unsigned int back = 1U - focused;
+    if (windows[back].open) {
+        if (back == 0U) desktop_draw_terminal(&windows[back], 0);
+        else desktop_draw_browser(&windows[back], 0, selected_file,
+                                  browser_scroll);
+    }
+    if (windows[focused].open) {
+        if (focused == 0U) desktop_draw_terminal(&windows[focused], 1);
+        else desktop_draw_browser(&windows[focused], 1, selected_file,
+                                  browser_scroll);
+    }
+}
+
+static int desktop_terminal_command_allowed(void)
+{
+    return command_is("help") || command_is("about") ||
+           command_is("ls") || command_is("pwd") || command_is("df") ||
+           command_is("clear") || command_starts_with("cd ") ||
+           command_starts_with("cat ") || command_starts_with("touch ") ||
+           command_starts_with("write ") || command_starts_with("mkdir ") ||
+           command_starts_with("rmdir ") || command_starts_with("rename ") ||
+           command_starts_with("rm ") || command_starts_with("cp ") ||
+           command_starts_with("echo ");
+}
+
+static void desktop_run_terminal_command(void)
+{
+    if (command_is("clear")) {
+        desktop_terminal_output_length = 0U;
+        desktop_terminal_output[0] = '\0';
+        command_length = 0U;
+        command[0] = '\0';
+        return;
+    }
+    desktop_terminal_output_length = 0U;
+    desktop_terminal_output[0] = '\0';
+    desktop_terminal_capture = 1;
+    put_string(command);
+    put_char('\n');
+    if (desktop_terminal_command_allowed()) {
+        run_command();
+    } else {
+        put_string("Desktop terminal supports file and shell commands only.\n");
+        command_length = 0U;
+        command[0] = '\0';
+        show_prompt();
+    }
+    desktop_terminal_capture = 0;
+}
+
+static void run_desktop_demo(void)
+{
+    if (!display_is_graphical()) {
+        put_string("Desktop unavailable: framebuffer is not mapped.\n");
+        return;
+    }
+    if (boot_framebuffer.width < 480U || boot_framebuffer.height < 360U) {
+        put_string("Desktop unavailable: framebuffer is too small.\n");
+        return;
+    }
+
+    struct desktop_window windows[2];
+    windows[0].width = boot_framebuffer.width * 3U / 5U;
+    if (windows[0].width > 460U) windows[0].width = 460U;
+    if (windows[0].width < 280U) windows[0].width = 280U;
+    windows[0].height = boot_framebuffer.height > 440U ? 340U :
+                         boot_framebuffer.height - 100U;
+    windows[0].x = 30U;
+    windows[0].y = 54U;
+    windows[0].open = 1;
+    windows[1].width = boot_framebuffer.width / 2U;
+    if (windows[1].width > 400U) windows[1].width = 400U;
+    if (windows[1].width < 280U) windows[1].width = 280U;
+    windows[1].height = boot_framebuffer.height > 440U ? 300U :
+                         boot_framebuffer.height - 100U;
+    windows[1].x = boot_framebuffer.width / 2U;
+    windows[1].y = boot_framebuffer.height / 3U;
+    windows[1].open = 1;
+    unsigned int max_x0 = boot_framebuffer.width - windows[0].width - 10U;
+    unsigned int max_x1 = boot_framebuffer.width - windows[1].width - 10U;
+    unsigned int max_y0 = boot_framebuffer.height - windows[0].height - 40U;
+    unsigned int max_y1 = boot_framebuffer.height - windows[1].height - 40U;
+    if (windows[0].x > max_x0) windows[0].x = max_x0;
+    if (windows[1].x > max_x1) windows[1].x = max_x1;
+    if (windows[0].y > max_y0) windows[0].y = max_y0;
+    if (windows[1].y > max_y1) windows[1].y = max_y1;
+
+    unsigned int focused = 0U;
+    unsigned int drag_offset_x = 0U;
+    unsigned int drag_offset_y = 0U;
+    unsigned int dragging = 2U;
+    unsigned int previous_left_presses;
+    unsigned int browser_scroll = 0U;
+    int selected_file = -1;
+    command_length = 0U;
+    command[0] = '\0';
+    desktop_terminal_output_length = 0U;
+    desktop_terminal_output[0] = '\0';
+    struct mouse_state state;
+    mouse_get_state(&state);
+    previous_left_presses = state.left_presses;
+
+    draw_desktop_scene(windows, focused, selected_file, browser_scroll);
+    for (;;) {
+        poll_mouse_pointer(state.available, &last_mouse_relative_x,
+                           &last_mouse_relative_y, &mouse_pointer_x,
+                           &mouse_pointer_y);
+        mouse_get_state(&state);
+
+        if (state.available && state.left_presses != previous_left_presses) {
+            previous_left_presses = state.left_presses;
+            for (unsigned int pass = 0U; pass < 2U; ++pass) {
+                unsigned int index = pass == 0U ? focused : 1U - focused;
+                struct desktop_window *window = &windows[index];
+                if (!window->open || mouse_pointer_x < window->x ||
+                    mouse_pointer_x >= window->x + window->width ||
+                    mouse_pointer_y < window->y ||
+                    mouse_pointer_y >= window->y + window->height) {
+                    continue;
+                }
+                focused = index;
+                unsigned int close_x = window->x + window->width - 30U;
+                if (mouse_pointer_y < window->y + 34U &&
+                    mouse_pointer_x >= close_x &&
+                    mouse_pointer_x < close_x + 24U) {
+                    window->open = 0;
+                    dragging = 2U;
+                    if (!windows[1U - index].open) goto desktop_done;
+                    focused = 1U - index;
+                } else if (mouse_pointer_y < window->y + 34U) {
+                    dragging = index;
+                    drag_offset_x = mouse_pointer_x - window->x;
+                    drag_offset_y = mouse_pointer_y - window->y;
+                } else {
+                    dragging = 2U;
+                    if (index == 1U && file_store_ready) {
+                        if (selected_file >= 0 &&
+                            mouse_pointer_y >= window->y + 42U &&
+                            mouse_pointer_y < window->y + 64U &&
+                            mouse_pointer_x >= window->x + window->width - 82U) {
+                            selected_file = -1;
+                        } else if (selected_file < 0 &&
+                            mouse_pointer_y >= window->y + 42U &&
+                            mouse_pointer_y < window->y + 64U &&
+                            mouse_pointer_x < window->x + 72U) {
+                            if (current_directory != FILE_PARENT_ROOT) {
+                                current_directory = files[current_directory].parent;
+                                browser_scroll = 0U;
+                            }
+                        } else if (selected_file < 0 &&
+                            mouse_pointer_y >= window->y + window->height - 28U) {
+                            unsigned int rows = desktop_browser_visible_rows(window);
+                            unsigned int entries = entries_in_directory(current_directory);
+                            if (mouse_pointer_x < window->x + 76U) {
+                                browser_scroll = browser_scroll > rows
+                                    ? browser_scroll - rows : 0U;
+                            } else if (mouse_pointer_x >=
+                                       window->x + window->width - 76U &&
+                                       browser_scroll + rows < entries) {
+                                browser_scroll += rows;
+                            }
+                        } else if (selected_file < 0 &&
+                            mouse_pointer_y >= window->y + 74U &&
+                            mouse_pointer_y < window->y + 74U +
+                                desktop_browser_visible_rows(window) * 20U) {
+                            unsigned int row =
+                                (mouse_pointer_y - (window->y + 74U)) / 20U;
+                            unsigned int ordinal = browser_scroll + row;
+                            unsigned int seen = 0U;
+                            for (unsigned int i = 0U; i < MAX_FILES; ++i) {
+                                if (files[i].used &&
+                                    files[i].parent == current_directory) {
+                                    if (seen == ordinal) {
+                                        if (files[i].is_directory) {
+                                            current_directory = (unsigned char)i;
+                                            browser_scroll = 0U;
+                                        } else {
+                                            selected_file = (int)i;
+                                        }
+                                        break;
+                                    }
+                                    ++seen;
+                                }
+                            }
+                        }
+                    }
+                }
+                draw_desktop_scene(windows, focused, selected_file,
+                                   browser_scroll);
+                break;
+            }
+        }
+
+        if ((state.buttons & 0x01U) == 0U) dragging = 2U;
+        if (dragging < 2U && windows[dragging].open &&
+            mouse_pointer_x >= drag_offset_x &&
+            mouse_pointer_y >= drag_offset_y) {
+            struct desktop_window *window = &windows[dragging];
+            unsigned int next_x = mouse_pointer_x - drag_offset_x;
+            unsigned int next_y = mouse_pointer_y - drag_offset_y;
+            unsigned int max_x = boot_framebuffer.width - window->width - 10U;
+            unsigned int max_y = boot_framebuffer.height - window->height - 40U;
+            if (next_x < 10U) next_x = 10U;
+            else if (next_x > max_x) next_x = max_x;
+            if (next_y < 42U) next_y = 42U;
+            else if (next_y > max_y) next_y = max_y;
+            if (next_x != window->x || next_y != window->y) {
+                window->x = next_x;
+                window->y = next_y;
+                draw_desktop_scene(windows, focused, selected_file,
+                                   browser_scroll);
+            }
+        }
+
+        if (keyboard_has_input()) {
+            char key = keyboard_read_char();
+            if (key == '\t') {
+                unsigned int next = 1U - focused;
+                if (windows[next].open) focused = next;
+            } else if ((key == '1' || key == '2') && command_length == 0U) {
+                unsigned int next = (unsigned int)(key - '1');
+                if (windows[next].open) focused = next;
+            } else if (key == 'q' || key == 'Q') {
+                if (focused != 0U || command_length == 0U) break;
+                if (command_length < DESKTOP_TERMINAL_INPUT_MAX) {
+                    command[command_length++] = key;
+                    command[command_length] = '\0';
+                }
+            } else if (focused == 0U && key == '\n') {
+                desktop_run_terminal_command();
+                selected_file = -1;
+                browser_scroll = 0U;
+            } else if (focused == 0U && key == '\b') {
+                if (command_length > 0U) {
+                    command[--command_length] = '\0';
+                }
+            } else if (focused == 0U && key >= 32 &&
+                       command_length < DESKTOP_TERMINAL_INPUT_MAX) {
+                command[command_length++] = key;
+                command[command_length] = '\0';
+            } else if (focused == 1U && (key == 'b' || key == 'B')) {
+                if (selected_file >= 0) selected_file = -1;
+                else if (current_directory != FILE_PARENT_ROOT) {
+                    current_directory = files[current_directory].parent;
+                    browser_scroll = 0U;
+                }
+            }
+            draw_desktop_scene(windows, focused, selected_file,
+                               browser_scroll);
+        } else {
+            __asm__ volatile ("hlt");
+        }
+    }
+
+desktop_done:
+    desktop_terminal_capture = 0;
+    command_length = 0U;
+    command[0] = '\0';
+    display_clear();
+    put_string("Desktop closed.\n");
+}
 static const char *task_state_name(enum task_state state)
 {
     switch (state) {
@@ -4891,7 +5523,7 @@ static void run_command(void)
     }
 
     if (command_is("help")) {
-        put_string("Commands: help, about, taskinfo, taskdemo, sleepdemo, preemptdemo, meminfo, mmap, pages, paging, vminfo, vmtest, pfdemo, heapinfo, heapcheck, heapdemo, alloc, free [address], uptime, pci, mouseinfo, fbinfo, gfxdemo, diskinfo, fsinfo, disktest, df, fscheck <file>, fsck, fsbounds, clear, echo <text>, ring3demo, syscalldemo, usermemdemo, elfdemo, addrspacedemo, install hello|filedemo, run <app>\n");
+        put_string("Commands: help, about, taskinfo, taskdemo, sleepdemo, preemptdemo, meminfo, mmap, pages, paging, vminfo, vmtest, pfdemo, heapinfo, heapcheck, heapdemo, alloc, free [address], uptime, pci, mouseinfo, fbinfo, gfxdemo, uidemo, desktop, diskinfo, fsinfo, disktest, df, fscheck <file>, fsck, fsbounds, clear, echo <text>, ring3demo, syscalldemo, usermemdemo, elfdemo, addrspacedemo, install hello|filedemo, run <app>\n");
         put_string("Apps: install hello or install filedemo saves a sample ELF; run <name> loads <name>.elf from the current directory.\n");
         put_string("App file syscalls: open(name, flags), read(handle, buffer, count), write(handle, buffer, count), close(handle). Flags: read=1, write=2, create=4, truncate=8. Each I/O call is limited to 128 bytes.\n");
         put_string("Files: ls, mkdir <name>, cd <name|..|/>, pwd, rmdir <name>, rename <old> <new>\n");
@@ -4948,6 +5580,10 @@ static void run_command(void)
         show_framebuffer_info();
     } else if (command_is("gfxdemo")) {
         run_graphics_demo();
+    } else if (command_is("uidemo")) {
+        run_color_picker_demo();
+    } else if (command_is("desktop")) {
+        run_desktop_demo();
     } else if (command_is("meminfo")) {
         show_memory_info();
     } else if (command_is("mmap")) {
@@ -5660,12 +6296,12 @@ void kernel_main(unsigned int boot_magic, unsigned int info_address)
     (void)heap_initialize();
     int file_store_result = initialize_file_store();
     display_initialize(&boot_framebuffer, framebuffer_virtual_address);
-    unsigned int pointer_x = boot_framebuffer.width / 2U;
-    unsigned int pointer_y = boot_framebuffer.height / 2U;
-    int last_mouse_relative_x = 0;
-    int last_mouse_relative_y = 0;
+    mouse_pointer_x = boot_framebuffer.width / 2U;
+    mouse_pointer_y = boot_framebuffer.height / 2U;
+    last_mouse_relative_x = 0;
+    last_mouse_relative_y = 0;
     if (mouse_result && display_is_graphical()) {
-        display_pointer_move(pointer_x, pointer_y);
+        display_pointer_move(mouse_pointer_x, mouse_pointer_y);
     }
     put_string("TinyOS shell. Type help for commands.\n");
     if (file_store_result == 0) {
@@ -5687,11 +6323,13 @@ void kernel_main(unsigned int boot_magic, unsigned int info_address)
         /* Block until the keyboard IRQ1 handler has buffered a character. */
         while (!keyboard_has_input()) {
             poll_mouse_pointer(mouse_result, &last_mouse_relative_x,
-                               &last_mouse_relative_y, &pointer_x, &pointer_y);
+                               &last_mouse_relative_y, &mouse_pointer_x,
+                               &mouse_pointer_y);
             __asm__ volatile ("hlt");
         }
         poll_mouse_pointer(mouse_result, &last_mouse_relative_x,
-                           &last_mouse_relative_y, &pointer_x, &pointer_y);
+                           &last_mouse_relative_y, &mouse_pointer_x,
+                           &mouse_pointer_y);
 
         char character = keyboard_read_char();
 
