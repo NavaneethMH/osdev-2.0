@@ -8,6 +8,9 @@ static volatile unsigned int keyboard_tail = 0U;
 static volatile unsigned int keyboard_count = 0U;
 static volatile int left_shift_down = 0;
 static volatile int right_shift_down = 0;
+static volatile int left_control_down = 0;
+static volatile int right_control_down = 0;
+static volatile int extended_prefix = 0;
 static volatile int caps_lock = 0;
 
 static unsigned char inb(unsigned short port)
@@ -28,6 +31,7 @@ static char key_from_scancode(unsigned char code, int shifted, int caps)
         case 0x0A: character = '9'; break; case 0x0B: character = '0'; break;
         case 0x0C: character = '-'; break; case 0x0D: character = '='; break;
         case 0x0E: return '\b';
+        case 0x0F: return '\t';
         case 0x10: character = 'q'; break; case 0x11: character = 'w'; break;
         case 0x12: character = 'e'; break; case 0x13: character = 'r'; break;
         case 0x14: character = 't'; break; case 0x15: character = 'y'; break;
@@ -79,16 +83,40 @@ void keyboard_initialize(void)
     keyboard_count = 0U;
     left_shift_down = 0;
     right_shift_down = 0;
+    left_control_down = 0;
+    right_control_down = 0;
+    extended_prefix = 0;
     caps_lock = 0;
 }
 
 void keyboard_handle_interrupt(void)
 {
     unsigned char code = inb(0x60U);
+    if (code == 0xE0U) { extended_prefix = 1; return; }
+    if (extended_prefix) {
+        extended_prefix = 0;
+        if (code == 0x1DU) { right_control_down = 1; return; }
+        if (code == 0x9DU) { right_control_down = 0; return; }
+        if ((code & 0x80U) != 0U) return;
+        char extended_character = '\0';
+        if (code == 0x4BU) extended_character = 0x1C; /* Left arrow. */
+        else if (code == 0x4DU) extended_character = 0x1D; /* Right arrow. */
+        else if (code == 0x48U) extended_character = 0x1E; /* Up arrow. */
+        else if (code == 0x50U) extended_character = 0x1F; /* Down arrow. */
+        if (extended_character != '\0' &&
+            keyboard_count < KEYBOARD_BUFFER_SIZE) {
+            keyboard_buffer[keyboard_head] = extended_character;
+            keyboard_head = (keyboard_head + 1U) % KEYBOARD_BUFFER_SIZE;
+            ++keyboard_count;
+        }
+        return;
+    }
     if (code == 0x2AU) { left_shift_down = 1; return; }
     if (code == 0x36U) { right_shift_down = 1; return; }
     if (code == 0xAAU) { left_shift_down = 0; return; }
     if (code == 0xB6U) { right_shift_down = 0; return; }
+    if (code == 0x1DU) { left_control_down = 1; return; }
+    if (code == 0x9DU) { left_control_down = 0; return; }
     if (code == 0x3AU) { caps_lock = !caps_lock; return; }
     if ((code & 0x80U) != 0U) {
         return;
@@ -96,6 +124,14 @@ void keyboard_handle_interrupt(void)
 
     char character = key_from_scancode(
         code, left_shift_down || right_shift_down, caps_lock);
+    if (left_control_down || right_control_down) {
+        if (character >= 'A' && character <= 'Z') {
+            character = (char)(character - 'A' + 'a');
+        }
+        if (character >= 'a' && character <= 'z') {
+            character = (char)(character - 'a' + 1);
+        }
+    }
     if (character == '\0' || keyboard_count >= KEYBOARD_BUFFER_SIZE) {
         return;
     }
@@ -119,4 +155,3 @@ char keyboard_read_char(void)
     --keyboard_count;
     return character;
 }
-

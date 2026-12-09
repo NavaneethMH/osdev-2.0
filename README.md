@@ -116,6 +116,8 @@ Stage 8, Milestone 2 verification: the two-window desktop, focus changes, draggi
 
 Stage 8, Milestone 3 test: rebuild and run `desktop` in QEMU. The terminal window accepts shell commands including `help`, `ls`, `pwd`, `cd`, `cat`, `write`, `mkdir`, `rm`, and `cp`; press Enter to run, Backspace to edit, and `clear` to clear its output. The file-browser window lists the same persistent filesystem, opens folders and previews files, and provides `UP`, `PREV`, and `NEXT` controls. Verify that `cd` in the terminal updates the browser location and that creating a file in the terminal makes it appear in the browser. `Tab` or `1`/`2` changes focus, `q` returns to the shell, and window dragging/closing remains available. QEMU verification so far: a terminal-created file appeared in the browser, removing it removed it from the listing, and terminal `cd newdir`/`cd /` updated the browser path to `/newdir/` and `/`. Folder opening, file preview, focus switching, and returning from the desktop still need confirmation.
 
+Stage 8, Milestone 4 test: rebuild and run `desktop`, select a text file in the browser, then press `e` or click `EDIT`. Type and edit text with the keyboard; use the arrow keys to move the caret, Backspace to delete, Enter for a new line, and Ctrl+S to save. Close with Ctrl+Q, reopen the file, and confirm the saved text remains. Click the `THEME` control in the desktop bar to switch the desktop color theme. The editor is bounded to 4095 bytes and writes through the persistent filesystem. Stage 8, Milestone 4 is complete and verified in QEMU; the editor and file preview now keep long text within their frames.
+
 To check renaming, run `write draft keep this text`, `df`, `rename draft final`, `cat final`, and `df` again; the content should remain and cluster usage should not change. `cat draft` should report that the old name is missing. Create a directory with `mkdir olddir`, rename it with `rename olddir newdir`, then run `cd newdir` and `pwd`; the path should show `/newdir`. Try `rename final newdir` to confirm an existing destination name is refused. Restart TinyOS and run `cat final` to confirm the new name persists.
 
 To check copying, run `write original copy this text`, `cp original duplicate`, `cat original`, and `cat duplicate`; both should show the same contents. Run `write duplicate changed` and confirm `cat original` still shows the original text. Try `cp original duplicate` again to check that an existing destination is not overwritten. Restart TinyOS and run `cat duplicate` to confirm the copy persisted independently.
@@ -200,7 +202,7 @@ For Stage 2, Milestone 1, run `taskinfo` at the TinyOS prompt. It should report 
 46. (Stage 8, Milestone 1 â€” Complete; verified in QEMU) Add a UI event loop and a basic window/surface model, demonstrated by a movable and closeable window.
 47. (Stage 8, Milestone 2 â€” Complete; verified in QEMU) Add multiple windows, focus, buttons, and routed keyboard/mouse events.
 48. (Stage 8, Milestone 3 â€” In progress; partially verified in QEMU) Build a shell/terminal window and a file browser over existing shell and filesystem APIs; terminal file creation/removal and current-directory synchronization are confirmed.
-49. (Stage 8, Milestone 4 â€” Planned) Add a text editor and basic settings or shutdown/restart controls.
+49. (Stage 8, Milestone 4 — Complete; verified in QEMU) Add a persistent text editor and a basic desktop theme setting.
 
 ## License
 

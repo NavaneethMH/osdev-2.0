@@ -191,9 +191,17 @@ static char command[COMMAND_MAX];
 static unsigned int command_length = 0;
 #define DESKTOP_TERMINAL_OUTPUT_MAX 1024U
 #define DESKTOP_TERMINAL_INPUT_MAX 120U
+#define DESKTOP_EDITOR_BUFFER_MAX 4096U
 static int desktop_terminal_capture = 0;
 static char desktop_terminal_output[DESKTOP_TERMINAL_OUTPUT_MAX];
 static unsigned int desktop_terminal_output_length = 0U;
+static char desktop_editor_buffer[DESKTOP_EDITOR_BUFFER_MAX];
+static unsigned int desktop_editor_length = 0U;
+static unsigned int desktop_editor_cursor = 0U;
+static unsigned int desktop_editor_scroll = 0U;
+static int desktop_editor_file = -1;
+static int desktop_editor_dirty = 0;
+static const char *desktop_editor_status = "";
 static int command_is(const char *expected);
 static int command_starts_with(const char *prefix);
 static void run_command(void);
@@ -370,6 +378,8 @@ static void file_entry_copy(struct file_entry *destination,
 }
 
 static struct file_entry files[MAX_FILES];
+static int filesystem_save_change(unsigned int slot,
+                                  const struct file_entry *previous);
 /* Shared transaction backup avoids large per-command stack allocations. */
 static struct file_entry file_entry_backup;
 static unsigned short filesystem_fat[FILESYSTEM_FAT_ENTRIES];
@@ -759,7 +769,8 @@ static void desktop_draw_frame(const struct desktop_window *window,
     unsigned int title_color = focused ? 0x40576AU : 0x344450U;
     unsigned int body_color = 0x1D2933U;
     unsigned int close_x = window->x + window->width - 30U;
-    const char *title = index == 0U ? "TINYOS TERMINAL" : "FILE BROWSER";
+    const char *title = index == 0U ? "TINYOS TERMINAL" :
+                        index == 1U ? "FILE BROWSER" : "TEXT EDITOR";
 
     display_fill_rect(window->x - 2U, window->y - 2U,
                       window->width + 4U, window->height + 4U,
@@ -883,6 +894,11 @@ static void desktop_draw_browser(const struct desktop_window *window,
 
     if (selected_file >= 0 && selected_file < (int)MAX_FILES &&
         files[selected_file].used && !files[selected_file].is_directory) {
+        display_fill_rect(window->x + window->width - 154U,
+                          window->y + 42U, 64U, 22U, 0x2D7180U);
+        display_draw_text(window->x + window->width - 148U,
+                          window->y + 49U, "EDIT",
+                          DISPLAY_COLOR_WHITE, 0x2D7180U);
         display_fill_rect(window->x + window->width - 82U,
                           window->y + 42U, 68U, 22U, 0x2D7180U);
         display_draw_text(window->x + window->width - 74U,
@@ -893,9 +909,11 @@ static void desktop_draw_browser(const struct desktop_window *window,
                           DISPLAY_COLOR_WHITE, 0x1D2933U);
         unsigned int preview_y = window->y + 76U;
         unsigned int preview_height = window->height - 112U;
-        unsigned int columns = (window->width - 32U) / 8U;
+        /* display_draw_text advances one 8-pixel glyph plus 1 pixel spacing. */
+        unsigned int columns = (window->width - 22U) / 9U;
         unsigned int rows = preview_height / 18U;
         if (columns > 58U) columns = 58U;
+        if (columns == 0U) columns = 1U;
         display_fill_rect(window->x + 8U, preview_y,
                           window->width - 16U, preview_height, 0x111A21U);
         char line[60];
@@ -973,6 +991,321 @@ static void desktop_draw_browser(const struct desktop_window *window,
     display_draw_text(window->x + window->width - 64U,
                       window->y + window->height - 23U, "NEXT",
                       DISPLAY_COLOR_WHITE, 0x2D7180U);
+}
+
+static void desktop_draw_editor(const struct desktop_window *window,
+                                int focused)
+{
+    desktop_draw_frame(window, 2U, focused);
+    if (desktop_editor_file < 0 || desktop_editor_file >= (int)MAX_FILES ||
+        !files[desktop_editor_file].used ||
+        files[desktop_editor_file].is_directory) {
+        display_draw_text(window->x + 14U, window->y + 50U,
+                          "No file is open.", DISPLAY_COLOR_WHITE,
+                          0x1D2933U);
+        return;
+    }
+
+    unsigned int columns = (window->width - 22U) / 9U;
+    unsigned int rows = (window->height - 112U) / 18U;
+    if (columns > 77U) columns = 77U;
+    if (columns == 0U) columns = 1U;
+    if (rows == 0U) rows = 1U;
+
+    unsigned int cursor_line = 0U;
+    unsigned int cursor_column = 0U;
+    for (unsigned int i = 0U; i < desktop_editor_cursor; ++i) {
+        if (desktop_editor_buffer[i] == '\n') {
+            ++cursor_line;
+            cursor_column = 0U;
+        } else if (++cursor_column >= columns) {
+            ++cursor_line;
+            cursor_column = 0U;
+        }
+    }
+    desktop_editor_scroll = cursor_line >= rows
+        ? cursor_line - rows + 1U : 0U;
+
+    unsigned int editor_x = window->x + 8U;
+    unsigned int editor_y = window->y + 42U;
+    unsigned int editor_height = window->height - 92U;
+    display_fill_rect(editor_x, editor_y, window->width - 16U,
+                      editor_height, 0x111A21U);
+    unsigned int line_number = 0U;
+    unsigned int offset = 0U;
+    while (line_number < desktop_editor_scroll &&
+           offset < desktop_editor_length) {
+        unsigned int column = 0U;
+        while (offset < desktop_editor_length &&
+               desktop_editor_buffer[offset] != '\n' && column < columns) {
+            ++offset;
+            ++column;
+        }
+        if (offset < desktop_editor_length &&
+            desktop_editor_buffer[offset] == '\n') ++offset;
+        ++line_number;
+    }
+
+    char line[78];
+    unsigned int row = 0U;
+    while (row < rows && (offset <= desktop_editor_length)) {
+        unsigned int line_start = offset;
+        unsigned int line_length = 0U;
+        while (offset < desktop_editor_length &&
+               desktop_editor_buffer[offset] != '\n' &&
+               line_length < columns) {
+            line[line_length++] = desktop_editor_buffer[offset++];
+        }
+        line[line_length] = '\0';
+        unsigned int y = editor_y + row * 18U;
+        display_draw_text(window->x + 14U, y, line,
+                          DISPLAY_COLOR_WHITE, 0x111A21U);
+        if (line_number == cursor_line) {
+            unsigned int caret_x = window->x + 14U + cursor_column * 9U;
+            display_fill_rect(caret_x, y, 2U, 15U,
+                              DISPLAY_COLOR_WHITE);
+        }
+        ++row;
+        ++line_number;
+        if (offset < desktop_editor_length &&
+            desktop_editor_buffer[offset] == '\n') {
+            ++offset;
+        } else if (offset == line_start && offset == desktop_editor_length) {
+            break;
+        }
+        if (offset == desktop_editor_length &&
+            desktop_editor_length > 0U &&
+            desktop_editor_buffer[desktop_editor_length - 1U] != '\n') {
+            break;
+        }
+    }
+
+    unsigned int button_y = window->y + window->height - 30U;
+    display_fill_rect(window->x + 10U, button_y, 66U, 22U, 0x2D7180U);
+    display_draw_text(window->x + 16U, button_y + 5U, "SAVE",
+                      DISPLAY_COLOR_WHITE, 0x2D7180U);
+    display_fill_rect(window->x + window->width - 82U, button_y,
+                      72U, 22U, 0x2D7180U);
+    display_draw_text(window->x + window->width - 76U, button_y + 5U,
+                      "CLOSE", DISPLAY_COLOR_WHITE, 0x2D7180U);
+    if (desktop_editor_status[0] != '\0') {
+        display_draw_text(window->x + 88U, button_y + 5U,
+                          desktop_editor_status, DISPLAY_COLOR_WHITE,
+                          0x1D2933U);
+    }
+}
+
+static int desktop_editor_open_file(int slot)
+{
+    if (!file_store_ready || slot < 0 || slot >= (int)MAX_FILES ||
+        !files[slot].used || files[slot].is_directory) {
+        desktop_editor_status = "Select a file first.";
+        return 0;
+    }
+    unsigned int length = 0U;
+    while (length <= FILE_CONTENT_MAX && files[slot].content[length] != '\0') {
+        ++length;
+    }
+    if (length > DESKTOP_EDITOR_BUFFER_MAX - 1U) {
+        desktop_editor_status = "File exceeds the 4095-byte editor limit.";
+        return 0;
+    }
+    for (unsigned int i = 0U; i <= length; ++i) {
+        desktop_editor_buffer[i] = files[slot].content[i];
+    }
+    desktop_editor_length = length;
+    desktop_editor_cursor = length;
+    desktop_editor_file = slot;
+    desktop_editor_dirty = 0;
+    desktop_editor_status = "Ctrl+S saves; Ctrl+Q closes.";
+    return 1;
+}
+
+static int desktop_editor_save(void)
+{
+    if (!file_store_ready || desktop_editor_file < 0 ||
+        desktop_editor_file >= (int)MAX_FILES ||
+        !files[desktop_editor_file].used ||
+        files[desktop_editor_file].is_directory) {
+        desktop_editor_status = "Save failed: file is unavailable.";
+        return 0;
+    }
+    file_entry_copy(&file_entry_backup, &files[desktop_editor_file]);
+    for (unsigned int i = 0U; i <= desktop_editor_length; ++i) {
+        files[desktop_editor_file].content[i] = desktop_editor_buffer[i];
+    }
+    int result = filesystem_save_change((unsigned int)desktop_editor_file,
+                                        &file_entry_backup);
+    if (result < 0) {
+        desktop_editor_status = "Save failed; changes remain open.";
+        return 0;
+    }
+    desktop_editor_dirty = 0;
+    desktop_editor_status = "Saved to disk.";
+    return 1;
+}
+
+static void desktop_editor_insert(char character)
+{
+    if (desktop_editor_length >= DESKTOP_EDITOR_BUFFER_MAX - 1U) {
+        desktop_editor_status = "Editor is full (4095 bytes).";
+        return;
+    }
+    for (unsigned int i = desktop_editor_length + 1U;
+         i > desktop_editor_cursor; --i) {
+        desktop_editor_buffer[i] = desktop_editor_buffer[i - 1U];
+    }
+    desktop_editor_buffer[desktop_editor_cursor++] = character;
+    ++desktop_editor_length;
+    desktop_editor_dirty = 1;
+    desktop_editor_status = "Unsaved changes.";
+}
+
+static void desktop_editor_backspace(void)
+{
+    if (desktop_editor_cursor == 0U) return;
+    for (unsigned int i = desktop_editor_cursor - 1U;
+         i < desktop_editor_length; ++i) {
+        desktop_editor_buffer[i] = desktop_editor_buffer[i + 1U];
+    }
+    --desktop_editor_cursor;
+    --desktop_editor_length;
+    desktop_editor_dirty = 1;
+    desktop_editor_status = "Unsaved changes.";
+}
+
+static void desktop_editor_move_vertical(int direction,
+                                         unsigned int columns)
+{
+    if (columns == 0U) return;
+    unsigned int current_line = 0U;
+    unsigned int current_column = 0U;
+    for (unsigned int i = 0U; i < desktop_editor_cursor; ++i) {
+        if (desktop_editor_buffer[i] == '\n') {
+            ++current_line;
+            current_column = 0U;
+        } else if (++current_column >= columns) {
+            ++current_line;
+            current_column = 0U;
+        }
+    }
+    if (direction < 0 && current_line == 0U) return;
+    unsigned int target_line = direction < 0
+        ? current_line - 1U : current_line + 1U;
+    unsigned int offset = 0U;
+    unsigned int line = 0U;
+    while (line < target_line) {
+        if (offset >= desktop_editor_length) return;
+        unsigned int column = 0U;
+        while (offset < desktop_editor_length &&
+               desktop_editor_buffer[offset] != '\n' && column < columns) {
+            ++offset;
+            ++column;
+        }
+        if (offset < desktop_editor_length &&
+            desktop_editor_buffer[offset] == '\n') {
+            ++offset;
+        } else if (offset >= desktop_editor_length) {
+            return;
+        }
+        ++line;
+    }
+
+    unsigned int target_start = offset;
+    unsigned int target_length = 0U;
+    while (offset < desktop_editor_length &&
+           desktop_editor_buffer[offset] != '\n' &&
+           target_length < columns) {
+        ++offset;
+        ++target_length;
+    }
+    unsigned int column = current_column < target_length
+        ? current_column : target_length;
+    desktop_editor_cursor = target_start + column;
+}
+
+static void draw_desktop_scene(struct desktop_window windows[2],
+                               unsigned int focused, int selected_file,
+                               unsigned int browser_scroll,
+                               const struct desktop_window *editor,
+                               int editor_open, int alternate_theme)
+{
+    unsigned int screen_width = boot_framebuffer.width;
+    unsigned int screen_height = boot_framebuffer.height;
+    unsigned int desktop_color = alternate_theme ? 0x302538U : 0x142B3AU;
+    unsigned int bar_color = alternate_theme ? 0x48364DU : 0x263B4DU;
+    display_fill_rect(0U, 0U, screen_width, screen_height, desktop_color);
+    display_fill_rect(0U, 0U, screen_width, 34U, bar_color);
+    display_draw_text(16U, 10U, "TINYOS DESKTOP",
+                      DISPLAY_COLOR_WHITE, bar_color);
+    display_fill_rect(screen_width - 112U, 4U, 104U, 26U, 0x2D7180U);
+    display_draw_text(screen_width - 104U, 10U,
+                      alternate_theme ? "THEME: MINT" : "THEME: BLUE",
+                      DISPLAY_COLOR_WHITE, 0x2D7180U);
+    display_fill_rect(0U, screen_height - 30U, screen_width, 30U,
+                      bar_color);
+    display_draw_text(16U, screen_height - 22U,
+                      "E edit | Ctrl+S save | Ctrl+Q close | Q return",
+                      DISPLAY_COLOR_WHITE, bar_color);
+
+    if (!editor_open) {
+        unsigned int back = 1U - focused;
+        if (windows[back].open) {
+            if (back == 0U) desktop_draw_terminal(&windows[back], 0);
+            else desktop_draw_browser(&windows[back], 0, selected_file,
+                                      browser_scroll);
+        }
+        if (windows[focused].open) {
+            if (focused == 0U) desktop_draw_terminal(&windows[focused], 1);
+            else desktop_draw_browser(&windows[focused], 1, selected_file,
+                                      browser_scroll);
+        }
+    }
+    if (editor_open && editor != 0) {
+        desktop_draw_editor(editor, 1);
+    }
+}
+
+static void draw_desktop_scene(struct desktop_window windows[2],
+                               unsigned int focused, int selected_file,
+                               unsigned int browser_scroll,
+                               const struct desktop_window *editor,
+                               int editor_open, int alternate_theme)
+{
+    unsigned int screen_width = boot_framebuffer.width;
+    unsigned int screen_height = boot_framebuffer.height;
+    unsigned int desktop_color = alternate_theme ? 0x302538U : 0x142B3AU;
+    unsigned int bar_color = alternate_theme ? 0x48364DU : 0x263B4DU;
+    display_fill_rect(0U, 0U, screen_width, screen_height, desktop_color);
+    display_fill_rect(0U, 0U, screen_width, 34U, bar_color);
+    display_draw_text(16U, 10U, "TINYOS DESKTOP",
+                      DISPLAY_COLOR_WHITE, bar_color);
+    display_fill_rect(screen_width - 112U, 4U, 104U, 26U, 0x2D7180U);
+    display_draw_text(screen_width - 104U, 10U,
+                      alternate_theme ? "THEME: MINT" : "THEME: BLUE",
+                      DISPLAY_COLOR_WHITE, 0x2D7180U);
+    display_fill_rect(0U, screen_height - 30U, screen_width, 30U,
+                      bar_color);
+    display_draw_text(16U, screen_height - 22U,
+                      "E edit | Ctrl+S save | Ctrl+Q close | Q return",
+                      DISPLAY_COLOR_WHITE, bar_color);
+
+    if (!editor_open) {
+        unsigned int back = 1U - focused;
+        if (windows[back].open) {
+            if (back == 0U) desktop_draw_terminal(&windows[back], 0);
+            else desktop_draw_browser(&windows[back], 0, selected_file,
+                                      browser_scroll);
+        }
+        if (windows[focused].open) {
+            if (focused == 0U) desktop_draw_terminal(&windows[focused], 1);
+            else desktop_draw_browser(&windows[focused], 1, selected_file,
+                                      browser_scroll);
+        }
+    }
+    if (editor_open && editor != 0) {
+        desktop_draw_editor(editor, 1);
+    }
 }
 
 static void draw_desktop_scene(struct desktop_window windows[2],
@@ -1053,6 +1386,7 @@ static void run_desktop_demo(void)
     }
 
     struct desktop_window windows[2];
+    struct desktop_window editor;
     windows[0].width = boot_framebuffer.width * 3U / 5U;
     if (windows[0].width > 460U) windows[0].width = 460U;
     if (windows[0].width < 280U) windows[0].width = 280U;
@@ -1078,10 +1412,23 @@ static void run_desktop_demo(void)
     if (windows[0].y > max_y0) windows[0].y = max_y0;
     if (windows[1].y > max_y1) windows[1].y = max_y1;
 
+    editor.width = boot_framebuffer.width * 3U / 4U;
+    if (editor.width > 640U) editor.width = 640U;
+    if (editor.width < 360U) editor.width = 360U;
+    editor.height = boot_framebuffer.height * 3U / 4U;
+    if (editor.height > 480U) editor.height = 480U;
+    if (editor.height < 280U) editor.height = 280U;
+    editor.x = (boot_framebuffer.width - editor.width) / 2U;
+    editor.y = (boot_framebuffer.height - editor.height) / 2U;
+    editor.open = 0;
+
     unsigned int focused = 0U;
     unsigned int drag_offset_x = 0U;
     unsigned int drag_offset_y = 0U;
     unsigned int dragging = 2U;
+    int editor_open = 0;
+    int editor_dragging = 0;
+    int alternate_theme = 0;
     unsigned int previous_left_presses;
     unsigned int browser_scroll = 0U;
     int selected_file = -1;
@@ -1093,7 +1440,8 @@ static void run_desktop_demo(void)
     mouse_get_state(&state);
     previous_left_presses = state.left_presses;
 
-    draw_desktop_scene(windows, focused, selected_file, browser_scroll);
+    draw_desktop_scene(windows, focused, selected_file, browser_scroll,
+                       &editor, editor_open, alternate_theme);
     for (;;) {
         poll_mouse_pointer(state.available, &last_mouse_relative_x,
                            &last_mouse_relative_y, &mouse_pointer_x,
@@ -1102,89 +1450,151 @@ static void run_desktop_demo(void)
 
         if (state.available && state.left_presses != previous_left_presses) {
             previous_left_presses = state.left_presses;
-            for (unsigned int pass = 0U; pass < 2U; ++pass) {
-                unsigned int index = pass == 0U ? focused : 1U - focused;
-                struct desktop_window *window = &windows[index];
-                if (!window->open || mouse_pointer_x < window->x ||
-                    mouse_pointer_x >= window->x + window->width ||
-                    mouse_pointer_y < window->y ||
-                    mouse_pointer_y >= window->y + window->height) {
-                    continue;
+            if (mouse_pointer_y < 34U &&
+                mouse_pointer_x >= boot_framebuffer.width - 112U) {
+                alternate_theme = !alternate_theme;
+            } else if (editor_open) {
+                if (mouse_pointer_x >= editor.x &&
+                    mouse_pointer_x < editor.x + editor.width &&
+                    mouse_pointer_y >= editor.y &&
+                    mouse_pointer_y < editor.y + editor.height) {
+                    unsigned int close_x = editor.x + editor.width - 30U;
+                    if (mouse_pointer_y < editor.y + 34U &&
+                        mouse_pointer_x >= close_x &&
+                        mouse_pointer_x < close_x + 24U) {
+                        editor_open = 0;
+                        editor_dragging = 0;
+                        focused = 1U;
+                    } else if (mouse_pointer_y < editor.y + 34U) {
+                        editor_dragging = 1;
+                        drag_offset_x = mouse_pointer_x - editor.x;
+                        drag_offset_y = mouse_pointer_y - editor.y;
+                    } else if (mouse_pointer_y >=
+                               editor.y + editor.height - 30U) {
+                        if (mouse_pointer_x < editor.x + 84U) {
+                            (void)desktop_editor_save();
+                        } else if (mouse_pointer_x >=
+                                   editor.x + editor.width - 90U) {
+                            editor_open = 0;
+                            focused = 1U;
+                        }
+                    }
                 }
-                focused = index;
-                unsigned int close_x = window->x + window->width - 30U;
-                if (mouse_pointer_y < window->y + 34U &&
-                    mouse_pointer_x >= close_x &&
-                    mouse_pointer_x < close_x + 24U) {
-                    window->open = 0;
-                    dragging = 2U;
-                    if (!windows[1U - index].open) goto desktop_done;
-                    focused = 1U - index;
-                } else if (mouse_pointer_y < window->y + 34U) {
-                    dragging = index;
-                    drag_offset_x = mouse_pointer_x - window->x;
-                    drag_offset_y = mouse_pointer_y - window->y;
-                } else {
-                    dragging = 2U;
-                    if (index == 1U && file_store_ready) {
-                        if (selected_file >= 0 &&
-                            mouse_pointer_y >= window->y + 42U &&
-                            mouse_pointer_y < window->y + 64U &&
-                            mouse_pointer_x >= window->x + window->width - 82U) {
-                            selected_file = -1;
-                        } else if (selected_file < 0 &&
-                            mouse_pointer_y >= window->y + 42U &&
-                            mouse_pointer_y < window->y + 64U &&
-                            mouse_pointer_x < window->x + 72U) {
-                            if (current_directory != FILE_PARENT_ROOT) {
-                                current_directory = files[current_directory].parent;
-                                browser_scroll = 0U;
-                            }
-                        } else if (selected_file < 0 &&
-                            mouse_pointer_y >= window->y + window->height - 28U) {
-                            unsigned int rows = desktop_browser_visible_rows(window);
-                            unsigned int entries = entries_in_directory(current_directory);
-                            if (mouse_pointer_x < window->x + 76U) {
-                                browser_scroll = browser_scroll > rows
-                                    ? browser_scroll - rows : 0U;
-                            } else if (mouse_pointer_x >=
-                                       window->x + window->width - 76U &&
-                                       browser_scroll + rows < entries) {
-                                browser_scroll += rows;
-                            }
-                        } else if (selected_file < 0 &&
-                            mouse_pointer_y >= window->y + 74U &&
-                            mouse_pointer_y < window->y + 74U +
-                                desktop_browser_visible_rows(window) * 20U) {
-                            unsigned int row =
-                                (mouse_pointer_y - (window->y + 74U)) / 20U;
-                            unsigned int ordinal = browser_scroll + row;
-                            unsigned int seen = 0U;
-                            for (unsigned int i = 0U; i < MAX_FILES; ++i) {
-                                if (files[i].used &&
-                                    files[i].parent == current_directory) {
-                                    if (seen == ordinal) {
-                                        if (files[i].is_directory) {
-                                            current_directory = (unsigned char)i;
-                                            browser_scroll = 0U;
-                                        } else {
-                                            selected_file = (int)i;
+            } else {
+                for (unsigned int pass = 0U; pass < 2U; ++pass) {
+                    unsigned int index = pass == 0U ? focused : 1U - focused;
+                    struct desktop_window *window = &windows[index];
+                    if (!window->open || mouse_pointer_x < window->x ||
+                        mouse_pointer_x >= window->x + window->width ||
+                        mouse_pointer_y < window->y ||
+                        mouse_pointer_y >= window->y + window->height) {
+                        continue;
+                    }
+                    focused = index;
+                    unsigned int close_x = window->x + window->width - 30U;
+                    if (mouse_pointer_y < window->y + 34U &&
+                        mouse_pointer_x >= close_x &&
+                        mouse_pointer_x < close_x + 24U) {
+                        window->open = 0;
+                        dragging = 2U;
+                        if (!windows[1U - index].open) goto desktop_done;
+                        focused = 1U - index;
+                    } else if (mouse_pointer_y < window->y + 34U) {
+                        dragging = index;
+                        drag_offset_x = mouse_pointer_x - window->x;
+                        drag_offset_y = mouse_pointer_y - window->y;
+                    } else {
+                        dragging = 2U;
+                        if (index == 1U && file_store_ready) {
+                            if (selected_file >= 0 &&
+                                mouse_pointer_y >= window->y + 42U &&
+                                mouse_pointer_y < window->y + 64U &&
+                                mouse_pointer_x >= window->x + window->width - 154U &&
+                                mouse_pointer_x < window->x + window->width - 88U) {
+                                if (desktop_editor_open_file(selected_file)) {
+                                    editor_open = 1;
+                                }
+                            } else if (selected_file >= 0 &&
+                                mouse_pointer_y >= window->y + 42U &&
+                                mouse_pointer_y < window->y + 64U &&
+                                mouse_pointer_x >= window->x + window->width - 82U) {
+                                selected_file = -1;
+                            } else if (selected_file < 0 &&
+                                mouse_pointer_y >= window->y + 42U &&
+                                mouse_pointer_y < window->y + 64U &&
+                                mouse_pointer_x < window->x + 72U) {
+                                if (current_directory != FILE_PARENT_ROOT) {
+                                    current_directory = files[current_directory].parent;
+                                    browser_scroll = 0U;
+                                }
+                            } else if (selected_file < 0 &&
+                                mouse_pointer_y >= window->y + window->height - 28U) {
+                                unsigned int rows = desktop_browser_visible_rows(window);
+                                unsigned int entries = entries_in_directory(current_directory);
+                                if (mouse_pointer_x < window->x + 76U) {
+                                    browser_scroll = browser_scroll > rows
+                                        ? browser_scroll - rows : 0U;
+                                } else if (mouse_pointer_x >=
+                                           window->x + window->width - 76U &&
+                                           browser_scroll + rows < entries) {
+                                    browser_scroll += rows;
+                                }
+                            } else if (selected_file < 0 &&
+                                mouse_pointer_y >= window->y + 74U &&
+                                mouse_pointer_y < window->y + 74U +
+                                    desktop_browser_visible_rows(window) * 20U) {
+                                unsigned int row =
+                                    (mouse_pointer_y - (window->y + 74U)) / 20U;
+                                unsigned int ordinal = browser_scroll + row;
+                                unsigned int seen = 0U;
+                                for (unsigned int i = 0U; i < MAX_FILES; ++i) {
+                                    if (files[i].used &&
+                                        files[i].parent == current_directory) {
+                                        if (seen == ordinal) {
+                                            if (files[i].is_directory) {
+                                                current_directory = (unsigned char)i;
+                                                browser_scroll = 0U;
+                                            } else {
+                                                selected_file = (int)i;
+                                            }
+                                            break;
                                         }
-                                        break;
+                                        ++seen;
                                     }
-                                    ++seen;
                                 }
                             }
                         }
                     }
+                    break;
                 }
-                draw_desktop_scene(windows, focused, selected_file,
-                                   browser_scroll);
-                break;
             }
+            draw_desktop_scene(windows, focused, selected_file, browser_scroll,
+                               &editor, editor_open, alternate_theme);
         }
 
-        if ((state.buttons & 0x01U) == 0U) dragging = 2U;
+        if ((state.buttons & 0x01U) == 0U) {
+            dragging = 2U;
+            editor_dragging = 0;
+        }
+        if (editor_dragging && editor_open &&
+            mouse_pointer_x >= drag_offset_x &&
+            mouse_pointer_y >= drag_offset_y) {
+            unsigned int next_x = mouse_pointer_x - drag_offset_x;
+            unsigned int next_y = mouse_pointer_y - drag_offset_y;
+            unsigned int max_x = boot_framebuffer.width - editor.width - 10U;
+            unsigned int max_y = boot_framebuffer.height - editor.height - 40U;
+            if (next_x < 10U) next_x = 10U;
+            else if (next_x > max_x) next_x = max_x;
+            if (next_y < 42U) next_y = 42U;
+            else if (next_y > max_y) next_y = max_y;
+            if (next_x != editor.x || next_y != editor.y) {
+                editor.x = next_x;
+                editor.y = next_y;
+                draw_desktop_scene(windows, focused, selected_file,
+                                   browser_scroll, &editor, editor_open,
+                                   alternate_theme);
+            }
+        }
         if (dragging < 2U && windows[dragging].open &&
             mouse_pointer_x >= drag_offset_x &&
             mouse_pointer_y >= drag_offset_y) {
@@ -1201,13 +1611,47 @@ static void run_desktop_demo(void)
                 window->x = next_x;
                 window->y = next_y;
                 draw_desktop_scene(windows, focused, selected_file,
-                                   browser_scroll);
+                                   browser_scroll, &editor, editor_open,
+                                   alternate_theme);
             }
         }
 
         if (keyboard_has_input()) {
             char key = keyboard_read_char();
-            if (key == '\t') {
+            if (editor_open) {
+                if ((unsigned char)key == 19U) {
+                    (void)desktop_editor_save();
+                } else if ((unsigned char)key == 17U) {
+                    if (desktop_editor_dirty) {
+                        desktop_editor_status = "Unsaved changes discarded.";
+                    }
+                    editor_open = 0;
+                    focused = 1U;
+                } else if ((unsigned char)key == 0x1CU) {
+                    if (desktop_editor_cursor > 0U) --desktop_editor_cursor;
+                } else if ((unsigned char)key == 0x1DU) {
+                    if (desktop_editor_cursor < desktop_editor_length) {
+                        ++desktop_editor_cursor;
+                    }
+                } else if ((unsigned char)key == 0x1EU) {
+                    unsigned int columns = (editor.width - 22U) / 9U;
+                    if (columns > 77U) columns = 77U;
+                    if (columns == 0U) columns = 1U;
+                    desktop_editor_move_vertical(-1, columns);
+                } else if ((unsigned char)key == 0x1FU) {
+                    unsigned int columns = (editor.width - 22U) / 9U;
+                    if (columns > 77U) columns = 77U;
+                    desktop_editor_move_vertical(1, columns);
+                } else if (key == '\b') {
+                    desktop_editor_backspace();
+                } else if (key == '\n') {
+                    desktop_editor_insert('\n');
+                } else if (key == '\t') {
+                    desktop_editor_insert(' ');
+                } else if ((unsigned char)key >= 32U) {
+                    desktop_editor_insert(key);
+                }
+            } else if (key == '\t') {
                 unsigned int next = 1U - focused;
                 if (windows[next].open) focused = next;
             } else if ((key == '1' || key == '2') && command_length == 0U) {
@@ -1237,9 +1681,19 @@ static void run_desktop_demo(void)
                     current_directory = files[current_directory].parent;
                     browser_scroll = 0U;
                 }
+            } else if (focused == 1U && selected_file >= 0 &&
+                       (key == 'e' || key == 'E')) {
+                if (desktop_editor_open_file(selected_file)) {
+                    editor_open = 1;
+                }
             }
-            draw_desktop_scene(windows, focused, selected_file,
-                               browser_scroll);
+            if (editor_open) {
+                desktop_draw_editor(&editor, 1);
+            } else {
+                draw_desktop_scene(windows, focused, selected_file,
+                                   browser_scroll, &editor, editor_open,
+                                   alternate_theme);
+            }
         } else {
             __asm__ volatile ("hlt");
         }
