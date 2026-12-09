@@ -4,6 +4,7 @@
 #include "gdt.h"
 #include "elf.h"
 #include "pci.h"
+#include "rtl8139.h"
 #include "display.h"
 #include "keyboard.h"
 #include "timer.h"
@@ -1072,6 +1073,44 @@ static void show_pci_devices(void)
     }
 }
 
+static void show_network_info(void)
+{
+    struct rtl8139_status status;
+    rtl8139_get_status(&status);
+    put_string("Network adapter: RTL8139\n");
+    if (!status.discovered) {
+        put_string("State: unavailable (no RTL8139 found)\n");
+        put_string("Details: ");
+        put_string(rtl8139_error_string(status.error));
+        put_char('\n');
+        return;
+    }
+
+    put_string("PCI: ");
+    put_hex8(status.bus);
+    put_char(':');
+    put_hex8(status.device);
+    put_char('.');
+    put_unsigned(status.function);
+    put_string(" vendor=0x10EC device=0x8139\nI/O base: 0x");
+    put_hex16(status.io_base);
+    put_string("\nMAC: ");
+    for (unsigned int i = 0U; i < sizeof(status.mac); ++i) {
+        if (i != 0U) put_char(':');
+        put_hex8(status.mac[i]);
+    }
+    put_string("\nLink: ");
+    put_string(status.link_up ? "up\n" : "down\n");
+    put_string("Controller: ");
+    put_string(status.initialized ? "initialized; packet I/O pending\n"
+                                  : "not initialized\n");
+    if (!status.initialized) {
+        put_string("Details: ");
+        put_string(rtl8139_error_string(status.error));
+        put_char('\n');
+    }
+}
+
 static void show_mouse_info(void)
 {
     struct mouse_state state;
@@ -1857,6 +1896,7 @@ static int desktop_terminal_command_allowed(void)
            command_is("ls") || command_is("pwd") || command_is("df") ||
            command_is("clear") || command_starts_with("cd ") ||
            command_is("users") || command_is("whoami") ||
+           command_is("netinfo") ||
            command_starts_with("stat ") || command_starts_with("chmod ") ||
            command_starts_with("chown ") ||
            command_starts_with("permcheck ") ||
@@ -6902,7 +6942,7 @@ static void run_command(void)
     }
 
     if (command_is("help")) {
-        put_string("Commands: help, about, users, whoami, passwd [root|guest], login, logout, lock, stat <entry>, permcheck <entry>, chmod <mode> <entry>, chown <root|guest> <entry>, taskinfo, taskdemo, sleepdemo, preemptdemo, meminfo, mmap, pages, paging, vminfo, vmtest, pfdemo, heapinfo, heapcheck, heapdemo, alloc, free [address], uptime, pci, mouseinfo, fbinfo, gfxdemo, uidemo, desktop, diskinfo, fsinfo, disktest, df, fscheck <file>, fsck, fsbounds, clear, echo <text>, ring3demo, syscalldemo, usermemdemo, elfdemo, addrspacedemo, install hello|filedemo, run <app>\n");
+        put_string("Commands: help, about, users, whoami, passwd [root|guest], login, logout, lock, stat <entry>, permcheck <entry>, chmod <mode> <entry>, chown <root|guest> <entry>, taskinfo, taskdemo, sleepdemo, preemptdemo, meminfo, mmap, pages, paging, vminfo, vmtest, pfdemo, heapinfo, heapcheck, heapdemo, alloc, free [address], uptime, pci, netinfo, mouseinfo, fbinfo, gfxdemo, uidemo, desktop, diskinfo, fsinfo, disktest, df, fscheck <file>, fsck, fsbounds, clear, echo <text>, ring3demo, syscalldemo, usermemdemo, elfdemo, addrspacedemo, install hello|filedemo, run <app>\n");
         put_string("Apps: install hello or install filedemo saves a sample ELF; run <name> loads <name>.elf from the current directory.\n");
         put_string("App file syscalls: open(name, flags), read(handle, buffer, count), write(handle, buffer, count), close(handle). Flags: read=1, write=2, create=4, truncate=8. Each I/O call is limited to 128 bytes.\n");
         put_string("Files: ls, mkdir <name>, cd <name|..|/>, pwd, rmdir <name>, rename <old> <new>\n");
@@ -7196,6 +7236,8 @@ static void run_command(void)
         }
     } else if (command_is("pci")) {
         show_pci_devices();
+    } else if (command_is("netinfo")) {
+        show_network_info();
     } else if (command_is("mouseinfo")) {
         show_mouse_info();
     } else if (command_is("fbinfo")) {
@@ -8013,6 +8055,7 @@ void kernel_main(unsigned int boot_magic, unsigned int info_address)
     initialize_idt();
     int mouse_result = mouse_initialize();
     initialize_paging();
+    (void)rtl8139_initialize();
     initialize_task_model();
     (void)heap_initialize();
     int file_store_result = initialize_file_store();

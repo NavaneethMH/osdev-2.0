@@ -5,6 +5,7 @@ ISO := $(BUILD_DIR)/tinyos.iso
 DISK_IMAGE := disk/tinyos.img
 RECOVERY_DISK_IMAGE := disk/tinyos-recovery.img
 DISK_SIZE_MB := 16
+QEMU_NETWORK := -netdev user,id=net0 -device rtl8139,netdev=net0
 
 CC := gcc
 AS := nasm
@@ -30,7 +31,7 @@ $(BUILD_DIR)/boot.o: boot.asm | $(BUILD_DIR)
 $(BUILD_DIR)/interrupts.o: interrupts.asm | $(BUILD_DIR)
 	$(AS) -f elf32 $< -o $@
 
-$(BUILD_DIR)/kernel.o: kernel.c block.h disk.h heap.h gdt.h elf.h pci.h display.h keyboard.h timer.h pic.h serial.h mouse.h framebuffer.h | $(BUILD_DIR)
+$(BUILD_DIR)/kernel.o: kernel.c block.h disk.h heap.h gdt.h elf.h pci.h rtl8139.h display.h keyboard.h timer.h pic.h serial.h mouse.h framebuffer.h | $(BUILD_DIR)
 	$(CC) $(CFLAGS) -c $< -o $@
 
 $(BUILD_DIR)/block.o: block.c block.h disk.h | $(BUILD_DIR)
@@ -63,6 +64,9 @@ $(BUILD_DIR)/elf.o: elf.c elf.h | $(BUILD_DIR)
 $(BUILD_DIR)/pci.o: pci.c pci.h | $(BUILD_DIR)
 	$(CC) $(CFLAGS) -c $< -o $@
 
+$(BUILD_DIR)/rtl8139.o: rtl8139.c rtl8139.h pci.h | $(BUILD_DIR)
+	$(CC) $(CFLAGS) -c $< -o $@
+
 $(BUILD_DIR)/hello_app.o: apps/hello.asm | $(BUILD_DIR)
 	$(AS) -f elf32 $< -o $@
 
@@ -84,8 +88,8 @@ $(BUILD_DIR)/heap.o: heap.c heap.h | $(BUILD_DIR)
 $(BUILD_DIR)/gdt.o: gdt.c gdt.h | $(BUILD_DIR)
 	$(CC) $(CFLAGS) -c $< -o $@
 
-$(KERNEL): $(BUILD_DIR)/boot.o $(BUILD_DIR)/interrupts.o $(BUILD_DIR)/kernel.o $(BUILD_DIR)/block.o $(BUILD_DIR)/disk.o $(BUILD_DIR)/display.o $(BUILD_DIR)/keyboard.o $(BUILD_DIR)/timer.o $(BUILD_DIR)/pic.o $(BUILD_DIR)/serial.o $(BUILD_DIR)/mouse.o $(BUILD_DIR)/framebuffer.o $(BUILD_DIR)/heap.o $(BUILD_DIR)/gdt.o $(BUILD_DIR)/elf.o $(BUILD_DIR)/pci.o linker.ld
-	$(LD) -m elf_i386 -T linker.ld -nostdlib -o $@ $(BUILD_DIR)/boot.o $(BUILD_DIR)/interrupts.o $(BUILD_DIR)/kernel.o $(BUILD_DIR)/block.o $(BUILD_DIR)/disk.o $(BUILD_DIR)/display.o $(BUILD_DIR)/keyboard.o $(BUILD_DIR)/timer.o $(BUILD_DIR)/pic.o $(BUILD_DIR)/serial.o $(BUILD_DIR)/mouse.o $(BUILD_DIR)/framebuffer.o $(BUILD_DIR)/heap.o $(BUILD_DIR)/gdt.o $(BUILD_DIR)/elf.o $(BUILD_DIR)/pci.o
+$(KERNEL): $(BUILD_DIR)/boot.o $(BUILD_DIR)/interrupts.o $(BUILD_DIR)/kernel.o $(BUILD_DIR)/block.o $(BUILD_DIR)/disk.o $(BUILD_DIR)/display.o $(BUILD_DIR)/keyboard.o $(BUILD_DIR)/timer.o $(BUILD_DIR)/pic.o $(BUILD_DIR)/serial.o $(BUILD_DIR)/mouse.o $(BUILD_DIR)/framebuffer.o $(BUILD_DIR)/heap.o $(BUILD_DIR)/gdt.o $(BUILD_DIR)/elf.o $(BUILD_DIR)/pci.o $(BUILD_DIR)/rtl8139.o linker.ld
+	$(LD) -m elf_i386 -T linker.ld -nostdlib -o $@ $(BUILD_DIR)/boot.o $(BUILD_DIR)/interrupts.o $(BUILD_DIR)/kernel.o $(BUILD_DIR)/block.o $(BUILD_DIR)/disk.o $(BUILD_DIR)/display.o $(BUILD_DIR)/keyboard.o $(BUILD_DIR)/timer.o $(BUILD_DIR)/pic.o $(BUILD_DIR)/serial.o $(BUILD_DIR)/mouse.o $(BUILD_DIR)/framebuffer.o $(BUILD_DIR)/heap.o $(BUILD_DIR)/gdt.o $(BUILD_DIR)/elf.o $(BUILD_DIR)/pci.o $(BUILD_DIR)/rtl8139.o
 	grub-file --is-x86-multiboot $@
 
 iso: $(KERNEL) $(BUILD_DIR)/hello.elf $(BUILD_DIR)/filedemo.elf grub.cfg
@@ -118,22 +122,22 @@ disk-image:
 	if [ ! -f "$(DISK_IMAGE)" ]; then truncate -s $(DISK_SIZE_MB)M "$(DISK_IMAGE)"; fi
 
 run: iso disk-image
-	qemu-system-i386 -boot order=d -cdrom $(ISO) -drive file=$(DISK_IMAGE),format=raw,if=ide,index=0,media=disk -m 128M
+	qemu-system-i386 -boot order=d -cdrom $(ISO) -drive file=$(DISK_IMAGE),format=raw,if=ide,index=0,media=disk -m 128M $(QEMU_NETWORK)
 
 serial-run: iso disk-image
-	qemu-system-i386 -boot order=d -cdrom $(ISO) -drive file=$(DISK_IMAGE),format=raw,if=ide,index=0,media=disk -serial stdio -m 128M
+	qemu-system-i386 -boot order=d -cdrom $(ISO) -drive file=$(DISK_IMAGE),format=raw,if=ide,index=0,media=disk -serial stdio -m 128M $(QEMU_NETWORK)
 
 debug:
 	$(MAKE) clean
 	$(MAKE) DEBUG=1 iso
 
 debug-run: debug disk-image
-	qemu-system-i386 -boot order=d -cdrom $(ISO) -drive file=$(DISK_IMAGE),format=raw,if=ide,index=0,media=disk -m 128M
+	qemu-system-i386 -boot order=d -cdrom $(ISO) -drive file=$(DISK_IMAGE),format=raw,if=ide,index=0,media=disk -m 128M $(QEMU_NETWORK)
 
 recovery-run: iso
 	mkdir -p disk
 	if [ ! -f "$(RECOVERY_DISK_IMAGE)" ]; then truncate -s $(DISK_SIZE_MB)M "$(RECOVERY_DISK_IMAGE)"; fi
-	qemu-system-i386 -boot order=d -cdrom $(ISO) -drive file=$(RECOVERY_DISK_IMAGE),format=raw,if=ide,index=0,media=disk -m 128M
+	qemu-system-i386 -boot order=d -cdrom $(ISO) -drive file=$(RECOVERY_DISK_IMAGE),format=raw,if=ide,index=0,media=disk -m 128M $(QEMU_NETWORK)
 
 clean:
 	rm -rf $(BUILD_DIR)

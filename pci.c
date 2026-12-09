@@ -15,6 +15,11 @@ static unsigned int inl(unsigned short port)
     return value;
 }
 
+static void outw(unsigned short port, unsigned short value)
+{
+    __asm__ volatile ("outw %0, %1" : : "a"(value), "Nd"(port));
+}
+
 static unsigned int pci_read_config(unsigned int bus, unsigned int device,
                                     unsigned int function,
                                     unsigned int offset)
@@ -27,6 +32,34 @@ static unsigned int pci_read_config(unsigned int bus, unsigned int device,
 
     outl(PCI_CONFIG_ADDRESS, address);
     return inl(PCI_CONFIG_DATA);
+}
+
+unsigned int pci_read_config32(const struct pci_device_info *device,
+                               unsigned int offset)
+{
+    if (device == 0) return 0xFFFFFFFFU;
+    return pci_read_config(device->bus, device->device, device->function,
+                           offset);
+}
+
+unsigned short pci_read_config16(const struct pci_device_info *device,
+                                 unsigned int offset)
+{
+    unsigned int value = pci_read_config32(device, offset);
+    return (unsigned short)(value >> ((offset & 2U) * 8U));
+}
+
+void pci_write_config16(const struct pci_device_info *device,
+                        unsigned int offset, unsigned short value)
+{
+    if (device == 0) return;
+    unsigned int address = 0x80000000U |
+        ((unsigned int)device->bus << 16) |
+        ((unsigned int)device->device << 11) |
+        ((unsigned int)device->function << 8) |
+        (offset & 0xFCU);
+    outl(PCI_CONFIG_ADDRESS, address);
+    outw((unsigned short)(PCI_CONFIG_DATA + (offset & 2U)), value);
 }
 
 static void record_device(struct pci_device_info *devices,

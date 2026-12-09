@@ -20,4 +20,12 @@ struct pci_device_info {
 unsigned int pci_discover(struct pci_device_info *devices,
                           unsigned int capacity);
 
+/* Read and write a PCI configuration register for a discovered function. */
+unsigned int pci_read_config32(const struct pci_device_info *device,
+                               unsigned int offset);
+unsigned short pci_read_config16(const struct pci_device_info *device,
+                                 unsigned int offset);
+void pci_write_config16(const struct pci_device_info *device,
+                        unsigned int offset, unsigned short value);
+
 #endif
