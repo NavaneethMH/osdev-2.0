@@ -5,6 +5,7 @@
 #include "elf.h"
 #include "pci.h"
 #include "rtl8139.h"
+#include "net.h"
 #include "display.h"
 #include "keyboard.h"
 #include "timer.h"
@@ -1101,13 +1102,50 @@ static void show_network_info(void)
     }
     put_string("\nLink: ");
     put_string(status.link_up ? "up\n" : "down\n");
+    put_string("IPv4: 10.0.2.15/24  gateway: 10.0.2.2\n");
     put_string("Controller: ");
-    put_string(status.initialized ? "initialized; packet I/O pending\n"
+    put_string(status.initialized ? "initialized; Ethernet, ARP, IPv4, ICMP ready\n"
                                   : "not initialized\n");
     if (!status.initialized) {
         put_string("Details: ");
         put_string(rtl8139_error_string(status.error));
         put_char('\n');
+    }
+}
+
+static void show_arp_gateway(void)
+{
+    unsigned char mac[6];
+    put_string("ARP: resolving 10.0.2.2 ...\n");
+    if (!network_arp_gateway(mac)) {
+        put_string("ARP request timed out. Check the QEMU RTL8139 connection.\n");
+        return;
+    }
+    put_string("10.0.2.2 is at ");
+    for (unsigned int i = 0U; i < sizeof(mac); ++i) {
+        if (i != 0U) put_char(':');
+        put_hex8(mac[i]);
+    }
+    put_char('\n');
+}
+
+static void show_ping(const char *destination)
+{
+    unsigned int elapsed = 0U;
+    put_string("PING ");
+    put_string(destination);
+    put_string(" from 10.0.2.15 ...\n");
+    int result = network_ping(destination, &elapsed);
+    if (result > 0) {
+        put_string("Reply from ");
+        put_string(destination);
+        put_string(": time=");
+        put_unsigned(elapsed);
+        put_string(" ticks\n");
+    } else if (result == 0) {
+        put_string("Request timed out.\n");
+    } else {
+        put_string("Invalid IPv4 address or network adapter unavailable.\n");
     }
 }
 
@@ -1897,6 +1935,7 @@ static int desktop_terminal_command_allowed(void)
            command_is("clear") || command_starts_with("cd ") ||
            command_is("users") || command_is("whoami") ||
            command_is("netinfo") ||
+           command_is("arp") || command_starts_with("ping ") ||
            command_starts_with("stat ") || command_starts_with("chmod ") ||
            command_starts_with("chown ") ||
            command_starts_with("permcheck ") ||
@@ -6942,7 +6981,7 @@ static void run_command(void)
     }
 
     if (command_is("help")) {
-        put_string("Commands: help, about, users, whoami, passwd [root|guest], login, logout, lock, stat <entry>, permcheck <entry>, chmod <mode> <entry>, chown <root|guest> <entry>, taskinfo, taskdemo, sleepdemo, preemptdemo, meminfo, mmap, pages, paging, vminfo, vmtest, pfdemo, heapinfo, heapcheck, heapdemo, alloc, free [address], uptime, pci, netinfo, mouseinfo, fbinfo, gfxdemo, uidemo, desktop, diskinfo, fsinfo, disktest, df, fscheck <file>, fsck, fsbounds, clear, echo <text>, ring3demo, syscalldemo, usermemdemo, elfdemo, addrspacedemo, install hello|filedemo, run <app>\n");
+        put_string("Commands: help, about, users, whoami, passwd [root|guest], login, logout, lock, stat <entry>, permcheck <entry>, chmod <mode> <entry>, chown <root|guest> <entry>, taskinfo, taskdemo, sleepdemo, preemptdemo, meminfo, mmap, pages, paging, vminfo, vmtest, pfdemo, heapinfo, heapcheck, heapdemo, alloc, free [address], uptime, pci, netinfo, arp, ping <IPv4>, mouseinfo, fbinfo, gfxdemo, uidemo, desktop, diskinfo, fsinfo, disktest, df, fscheck <file>, fsck, fsbounds, clear, echo <text>, ring3demo, syscalldemo, usermemdemo, elfdemo, addrspacedemo, install hello|filedemo, run <app>\n");
         put_string("Apps: install hello or install filedemo saves a sample ELF; run <name> loads <name>.elf from the current directory.\n");
         put_string("App file syscalls: open(name, flags), read(handle, buffer, count), write(handle, buffer, count), close(handle). Flags: read=1, write=2, create=4, truncate=8. Each I/O call is limited to 128 bytes.\n");
         put_string("Files: ls, mkdir <name>, cd <name|..|/>, pwd, rmdir <name>, rename <old> <new>\n");
@@ -7238,6 +7277,10 @@ static void run_command(void)
         show_pci_devices();
     } else if (command_is("netinfo")) {
         show_network_info();
+    } else if (command_is("arp")) {
+        show_arp_gateway();
+    } else if (command_starts_with("ping ")) {
+        show_ping(command + 5U);
     } else if (command_is("mouseinfo")) {
         show_mouse_info();
     } else if (command_is("fbinfo")) {
