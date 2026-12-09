@@ -6,7 +6,7 @@ This document describes the current on-disk filesystem format used by TinyOS. Th
 
 The configured QEMU disk is a 16 MiB raw image with 32,768 sectors of 512 bytes each. TinyOS reserves LBAs 0 through 4095 for its filesystem metadata and data. LBA 4096 is reserved for the `disktest` command and is not part of the filesystem. Sectors after LBA 4096 are left unused by the current filesystem.
 
-| LBA range | Size | Purpose in format versions 4-5 |
+| LBA range | Size | Purpose in format versions 4-6 |
 | --- | ---: | --- |
 | 0 | 1 sector | Superblock: `TINYFS01` magic and version byte |
 | 1 | 1 sector | Directory table: 16 records, 32 bytes each |
@@ -20,9 +20,9 @@ The first-format path only formats a blank filesystem region. If the superblock 
 
 ## Superblock and versioning
 
-The superblock is the 512-byte sector at LBA 0. Bytes 0-7 contain the ASCII magic `TINYFS01`; byte 8 contains the one-byte format version. A newly formatted disk uses version 5. Bytes 9-11 are checked as zero when loading; freshly formatted superblocks zero the rest of the sector as well.
+The superblock is the 512-byte sector at LBA 0. Bytes 0-7 contain the ASCII magic `TINYFS01`; byte 8 contains the one-byte format version. A newly formatted disk uses version 6. Bytes 9-11 are checked as zero when loading. In version 6, bytes 12-123 hold the password credential table; the remaining bytes are zero.
 
-TinyOS recognizes versions 1 through 5. Versions 1-3 use fixed data slots and are migrated in place to version 5 during initialization. Before migration uses the FAT and data area, it verifies that LBAs 130-4095 are blank. It writes migrated data, the FAT, and the directory before updating the superblock version. Version 4 already uses the FAT data area; its migration adds root ownership and default modes to each entry, rewrites only the directory, and then updates the superblock to version 5. Unknown versions fail with a format error; corrupt metadata fails with a corruption error.
+TinyOS recognizes versions 1 through 6. Versions 1-3 use fixed data slots and migrate in place to version 6 during initialization. Before migration uses the FAT and data area, it verifies that LBAs 130-4095 are blank. It writes migrated data, the FAT, and the directory before updating the superblock version. Version 4 already uses the FAT data area; its migration adds root ownership and default modes to each entry. Version 5 already stores owner and mode metadata. Versions 4-5 migrate to version 6 by adding an empty credential table to the superblock; file data and directory entries are preserved. Unknown versions fail with a format error; corrupt metadata fails with a corruption error.
 
 | Version | Maximum file text length | Entry behavior |
 | --- | ---: | --- |
@@ -31,10 +31,17 @@ TinyOS recognizes versions 1 through 5. Versions 1-3 use fixed data slots and ar
 | 3 | 4,096 bytes | File and directory entries with fixed-slot data |
 | 4 | 32,768 bytes | File and directory entries with dynamically allocated clusters; bytes 25-31 reserved |
 | 5 | 32,768 bytes | Version 4 clusters plus persistent owner UID, owner GID, and permission mode |
+| 6 | 32,768 bytes | Version 5 entries plus password credential records in the superblock |
 
 The current kernel constant is `FILESYSTEM_VERSION` in `kernel.c`. Increase the version when an incompatible on-disk layout or interpretation changes, and add an explicit reader/migration path when old disks should remain usable. Do not silently reinterpret an existing version.
 
-At startup, invalid metadata or file chains keep the file store unavailable. Version 5 orphaned allocations are preserved instead of being silently discarded; `fsck` can inspect the disk, and `fsck repair` previews cleanup before the user confirms it with `fsck repair confirm`. Before a normal file command runs, TinyOS audits the directory, FAT, chains, and file data and refuses the operation if the on-disk state differs from the checked in-memory state. A disk I/O error during a metadata transaction disables file commands for the rest of that boot when the on-disk result may be uncertain.
+At startup, invalid metadata or file chains keep the file store unavailable. Version 6 orphaned allocations are preserved instead of being silently discarded; `fsck` can inspect the disk, and `fsck repair` previews cleanup before the user confirms it with `fsck repair confirm`. Before a normal file command runs, TinyOS audits the directory, FAT, chains, and file data and refuses the operation if the on-disk state differs from the checked in-memory state. A disk I/O error during a metadata transaction disables file commands for the rest of that boot when the on-disk result may be uncertain.
+
+## Password credential records
+
+Version 6 uses bytes 12-123 of the superblock for two fixed account records. Bytes 12-15 contain the ASCII magic `AUTH`, byte 16 is the credential-record layout version (currently 1), byte 17 is the record count (2), and bytes 18-19 are reserved zero. Each 52-byte record contains a little-endian UID, an enabled flag, a reserved zero byte, a 16-byte salt, and a 32-byte PBKDF2-HMAC-SHA-256 digest. Records are ordered as root (UID 0) and guest (UID 1000). Bytes 124-511 are reserved zero. An unset password has a disabled flag and zero-filled salt and digest.
+
+The `passwd` command prompts twice and does not echo password characters. Passwords must contain 8-31 characters. `login` authenticates an account and `logout` returns to the login prompt. If no account password has been configured yet, TinyOS starts a one-time root setup shell so the root password can be established. The salt uses available timer and CPU-cycle values; this and the 4,096-round PBKDF2 setting are for this educational kernel and are not intended for production credential storage.
 
 ## Directory table
 

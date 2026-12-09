@@ -59,7 +59,23 @@
 #define FILESYSTEM_MAX_FILE_SECTORS \
     ((FILE_CONTENT_MAX + DISK_SECTOR_SIZE - 1U) / DISK_SECTOR_SIZE)
 #define FILESYSTEM_ENTRY_SIZE 32U
-#define FILESYSTEM_VERSION 5U
+#define FILESYSTEM_VERSION 6U
+#define AUTH_SUPERBLOCK_MAGIC_OFFSET 12U
+#define AUTH_SUPERBLOCK_VERSION_OFFSET 16U
+#define AUTH_SUPERBLOCK_COUNT_OFFSET 17U
+#define AUTH_SUPERBLOCK_RECORDS_OFFSET 20U
+#define AUTH_SALT_SIZE 16U
+#define AUTH_DIGEST_SIZE 32U
+#define AUTH_RECORD_SIZE 52U
+#define AUTH_PASSWORD_MAX 31U
+#define AUTH_PASSWORD_MIN 8U
+#define AUTH_PBKDF2_ITERATIONS 4096U
+#define AUTH_INPUT_MAX (AUTH_PASSWORD_MAX + 1U)
+#define AUTH_FLOW_NONE 0U
+#define AUTH_FLOW_LOGIN_NAME 1U
+#define AUTH_FLOW_LOGIN_PASSWORD 2U
+#define AUTH_FLOW_PASSWORD_NEW 3U
+#define AUTH_FLOW_PASSWORD_CONFIRM 4U
 #define FILE_PARENT_ROOT 0xFFU
 #define ENTRY_TYPE_FILE 0U
 #define ENTRY_TYPE_DIRECTORY 1U
@@ -219,6 +235,9 @@ static void put_char(char character);
 static void run_command(void);
 static void show_prompt(void);
 static unsigned int entries_in_directory(unsigned char parent);
+static unsigned int string_length(const char *s);
+static int filesystem_has_magic(const unsigned char *sector);
+static int file_store_ready;
 static unsigned int mouse_pointer_x = 0U;
 static unsigned int mouse_pointer_y = 0U;
 static int last_mouse_relative_x = 0;
@@ -384,6 +403,13 @@ struct user_account {
     int administrator;
 };
 
+struct account_credential {
+    unsigned short uid;
+    unsigned char enabled;
+    unsigned char salt[AUTH_SALT_SIZE];
+    unsigned char digest[AUTH_DIGEST_SIZE];
+};
+
 static const struct user_account user_accounts[ACCOUNT_COUNT] = {
     {ACCOUNT_UID_ROOT, ACCOUNT_GID_ROOT, "root", 1},
     {ACCOUNT_UID_GUEST, ACCOUNT_GID_GUEST, "guest", 0}
@@ -392,6 +418,18 @@ static unsigned short session_uid = ACCOUNT_UID_ROOT;
 static unsigned short session_gid = ACCOUNT_GID_ROOT;
 static unsigned short process_uid = ACCOUNT_UID_ROOT;
 static unsigned short process_gid = ACCOUNT_GID_ROOT;
+static struct account_credential account_credentials[ACCOUNT_COUNT] = {
+    {ACCOUNT_UID_ROOT, 0U, {0U}, {0U}},
+    {ACCOUNT_UID_GUEST, 0U, {0U}, {0U}}
+};
+static unsigned int auth_flow = AUTH_FLOW_NONE;
+static unsigned int auth_target_index = 0U;
+static unsigned int auth_input_length = 0U;
+static int auth_username_visible = 0;
+static int login_required = 0;
+static unsigned int auth_salt_counter = 0U;
+static char auth_input[AUTH_INPUT_MAX];
+static char auth_pending_password[AUTH_INPUT_MAX];
 static int strings_equal(const char *a, const char *b);
 
 static const struct user_account *account_by_uid(unsigned short uid)
@@ -408,6 +446,387 @@ static int account_group_exists(unsigned short gid)
         if (user_accounts[i].gid == gid) return 1;
     }
     return 0;
+}
+
+struct sha256_context {
+    unsigned int state[8];
+    unsigned long long bit_length;
+    unsigned char block[64];
+    unsigned int block_length;
+};
+
+static void secure_zero(void *memory, unsigned int length)
+{
+    volatile unsigned char *bytes = (volatile unsigned char *)memory;
+    for (unsigned int i = 0U; i < length; ++i) bytes[i] = 0U;
+}
+
+static const unsigned int sha256_round_constants[64] = {
+    0x428A2F98U, 0x71374491U, 0xB5C0FBCFU, 0xE9B5DBA5U,
+    0x3956C25BU, 0x59F111F1U, 0x923F82A4U, 0xAB1C5ED5U,
+    0xD807AA98U, 0x12835B01U, 0x243185BEU, 0x550C7DC3U,
+    0x72BE5D74U, 0x80DEB1FEU, 0x9BDC06A7U, 0xC19BF174U,
+    0xE49B69C1U, 0xEFBE4786U, 0x0FC19DC6U, 0x240CA1CCU,
+    0x2DE92C6FU, 0x4A7484AAU, 0x5CB0A9DCU, 0x76F988DAU,
+    0x983E5152U, 0xA831C66DU, 0xB00327C8U, 0xBF597FC7U,
+    0xC6E00BF3U, 0xD5A79147U, 0x06CA6351U, 0x14292967U,
+    0x27B70A85U, 0x2E1B2138U, 0x4D2C6DFCU, 0x53380D13U,
+    0x650A7354U, 0x766A0ABBU, 0x81C2C92EU, 0x92722C85U,
+    0xA2BFE8A1U, 0xA81A664BU, 0xC24B8B70U, 0xC76C51A3U,
+    0xD192E819U, 0xD6990624U, 0xF40E3585U, 0x106AA070U,
+    0x19A4C116U, 0x1E376C08U, 0x2748774CU, 0x34B0BCB5U,
+    0x391C0CB3U, 0x4ED8AA4AU, 0x5B9CCA4FU, 0x682E6FF3U,
+    0x748F82EEU, 0x78A5636FU, 0x84C87814U, 0x8CC70208U,
+    0x90BEFFFAU, 0xA4506CEBU, 0xBEF9A3F7U, 0xC67178F2U
+};
+
+static unsigned int sha256_rotate_right(unsigned int value,
+                                        unsigned int amount)
+{
+    return (value >> amount) | (value << (32U - amount));
+}
+
+static void sha256_transform(struct sha256_context *context,
+                             const unsigned char *block)
+{
+    unsigned int words[64];
+    for (unsigned int i = 0U; i < 16U; ++i) {
+        words[i] = ((unsigned int)block[i * 4U] << 24) |
+                   ((unsigned int)block[i * 4U + 1U] << 16) |
+                   ((unsigned int)block[i * 4U + 2U] << 8) |
+                   (unsigned int)block[i * 4U + 3U];
+    }
+    for (unsigned int i = 16U; i < 64U; ++i) {
+        unsigned int x = words[i - 15U];
+        unsigned int y = words[i - 2U];
+        unsigned int s0 = sha256_rotate_right(x, 7U) ^
+                          sha256_rotate_right(x, 18U) ^ (x >> 3U);
+        unsigned int s1 = sha256_rotate_right(y, 17U) ^
+                          sha256_rotate_right(y, 19U) ^ (y >> 10U);
+        words[i] = words[i - 16U] + s0 + words[i - 7U] + s1;
+    }
+
+    unsigned int a = context->state[0];
+    unsigned int b = context->state[1];
+    unsigned int c = context->state[2];
+    unsigned int d = context->state[3];
+    unsigned int e = context->state[4];
+    unsigned int f = context->state[5];
+    unsigned int g = context->state[6];
+    unsigned int h = context->state[7];
+    for (unsigned int i = 0U; i < 64U; ++i) {
+        unsigned int s1 = sha256_rotate_right(e, 6U) ^
+                          sha256_rotate_right(e, 11U) ^
+                          sha256_rotate_right(e, 25U);
+        unsigned int choose = (e & f) ^ (~e & g);
+        unsigned int temp1 = h + s1 + choose +
+                             sha256_round_constants[i] + words[i];
+        unsigned int s0 = sha256_rotate_right(a, 2U) ^
+                          sha256_rotate_right(a, 13U) ^
+                          sha256_rotate_right(a, 22U);
+        unsigned int majority = (a & b) ^ (a & c) ^ (b & c);
+        unsigned int temp2 = s0 + majority;
+        h = g; g = f; f = e; e = d + temp1;
+        d = c; c = b; b = a; a = temp1 + temp2;
+    }
+    context->state[0] += a; context->state[1] += b;
+    context->state[2] += c; context->state[3] += d;
+    context->state[4] += e; context->state[5] += f;
+    context->state[6] += g; context->state[7] += h;
+}
+
+static void sha256_initialize(struct sha256_context *context)
+{
+    static const unsigned int initial[8] = {
+        0x6A09E667U, 0xBB67AE85U, 0x3C6EF372U, 0xA54FF53AU,
+        0x510E527FU, 0x9B05688CU, 0x1F83D9ABU, 0x5BE0CD19U
+    };
+    for (unsigned int i = 0U; i < 8U; ++i) context->state[i] = initial[i];
+    context->bit_length = 0ULL;
+    context->block_length = 0U;
+}
+
+static void sha256_update(struct sha256_context *context,
+                          const unsigned char *data, unsigned int length)
+{
+    for (unsigned int i = 0U; i < length; ++i) {
+        context->block[context->block_length++] = data[i];
+        if (context->block_length == 64U) {
+            sha256_transform(context, context->block);
+            context->bit_length += 512ULL;
+            context->block_length = 0U;
+        }
+    }
+}
+
+static void sha256_finish(struct sha256_context *context,
+                          unsigned char digest[AUTH_DIGEST_SIZE])
+{
+    context->bit_length += (unsigned long long)context->block_length * 8ULL;
+    context->block[context->block_length++] = 0x80U;
+    if (context->block_length > 56U) {
+        while (context->block_length < 64U) {
+            context->block[context->block_length++] = 0U;
+        }
+        sha256_transform(context, context->block);
+        context->block_length = 0U;
+    }
+    while (context->block_length < 56U) {
+        context->block[context->block_length++] = 0U;
+    }
+    for (unsigned int i = 0U; i < 8U; ++i) {
+        context->block[63U - i] = (unsigned char)(context->bit_length >> (i * 8U));
+    }
+    sha256_transform(context, context->block);
+    for (unsigned int i = 0U; i < 8U; ++i) {
+        digest[i * 4U] = (unsigned char)(context->state[i] >> 24);
+        digest[i * 4U + 1U] = (unsigned char)(context->state[i] >> 16);
+        digest[i * 4U + 2U] = (unsigned char)(context->state[i] >> 8);
+        digest[i * 4U + 3U] = (unsigned char)context->state[i];
+    }
+}
+
+static void sha256_hash(const unsigned char *data, unsigned int length,
+                        unsigned char digest[AUTH_DIGEST_SIZE])
+{
+    struct sha256_context context;
+    sha256_initialize(&context);
+    sha256_update(&context, data, length);
+    sha256_finish(&context, digest);
+    secure_zero(&context, sizeof(context));
+}
+
+static void hmac_sha256(const unsigned char *key, unsigned int key_length,
+                        const unsigned char *data, unsigned int data_length,
+                        unsigned char digest[AUTH_DIGEST_SIZE])
+{
+    unsigned char key_block[64];
+    unsigned char inner[128];
+    unsigned char inner_digest[AUTH_DIGEST_SIZE];
+    unsigned char outer[96];
+    for (unsigned int i = 0U; i < 64U; ++i) key_block[i] = 0U;
+    if (key_length > 64U) {
+        sha256_hash(key, key_length, inner_digest);
+        key = inner_digest;
+        key_length = AUTH_DIGEST_SIZE;
+    }
+    for (unsigned int i = 0U; i < key_length; ++i) key_block[i] = key[i];
+    for (unsigned int i = 0U; i < 64U; ++i) inner[i] = key_block[i] ^ 0x36U;
+    for (unsigned int i = 0U; i < data_length; ++i) inner[64U + i] = data[i];
+    sha256_hash(inner, 64U + data_length, inner_digest);
+    for (unsigned int i = 0U; i < 64U; ++i) outer[i] = key_block[i] ^ 0x5CU;
+    for (unsigned int i = 0U; i < AUTH_DIGEST_SIZE; ++i) {
+        outer[64U + i] = inner_digest[i];
+    }
+    sha256_hash(outer, sizeof(outer), digest);
+    secure_zero(key_block, sizeof(key_block));
+    secure_zero(inner, sizeof(inner));
+    secure_zero(inner_digest, sizeof(inner_digest));
+    secure_zero(outer, sizeof(outer));
+}
+
+static void password_hash(const char *password,
+                          const unsigned char salt[AUTH_SALT_SIZE],
+                          unsigned char digest[AUTH_DIGEST_SIZE])
+{
+    unsigned char input[AUTH_SALT_SIZE + 4U];
+    unsigned char u[AUTH_DIGEST_SIZE];
+    unsigned char accumulator[AUTH_DIGEST_SIZE];
+    unsigned int password_length = string_length(password);
+    for (unsigned int i = 0U; i < AUTH_SALT_SIZE; ++i) input[i] = salt[i];
+    input[AUTH_SALT_SIZE] = 0U;
+    input[AUTH_SALT_SIZE + 1U] = 0U;
+    input[AUTH_SALT_SIZE + 2U] = 0U;
+    input[AUTH_SALT_SIZE + 3U] = 1U;
+    hmac_sha256((const unsigned char *)password, password_length,
+                input, sizeof(input), u);
+    for (unsigned int i = 0U; i < AUTH_DIGEST_SIZE; ++i) {
+        accumulator[i] = u[i];
+    }
+    for (unsigned int iteration = 1U;
+         iteration < AUTH_PBKDF2_ITERATIONS; ++iteration) {
+        hmac_sha256((const unsigned char *)password, password_length,
+                    u, AUTH_DIGEST_SIZE, u);
+        for (unsigned int i = 0U; i < AUTH_DIGEST_SIZE; ++i) {
+            accumulator[i] ^= u[i];
+        }
+    }
+    for (unsigned int i = 0U; i < AUTH_DIGEST_SIZE; ++i) digest[i] = accumulator[i];
+    secure_zero(input, sizeof(input));
+    secure_zero(u, sizeof(u));
+    secure_zero(accumulator, sizeof(accumulator));
+}
+
+static int bytes_equal_constant_time(const unsigned char *a,
+                                     const unsigned char *b,
+                                     unsigned int length)
+{
+    unsigned int difference = 0U;
+    for (unsigned int i = 0U; i < length; ++i) difference |= a[i] ^ b[i];
+    return difference == 0U;
+}
+
+static int account_index_by_uid(unsigned short uid)
+{
+    for (unsigned int i = 0U; i < ACCOUNT_COUNT; ++i) {
+        if (user_accounts[i].uid == uid) return (int)i;
+    }
+    return -1;
+}
+
+static const struct user_account *account_by_name(const char *name)
+{
+    if (name == 0) return 0;
+    for (unsigned int i = 0U; i < ACCOUNT_COUNT; ++i) {
+        if (strings_equal(user_accounts[i].name, name)) return &user_accounts[i];
+    }
+    return 0;
+}
+
+static int account_password_is_set(unsigned int index)
+{
+    return index < ACCOUNT_COUNT && account_credentials[index].enabled != 0U;
+}
+
+static int any_account_password_is_set(void)
+{
+    for (unsigned int i = 0U; i < ACCOUNT_COUNT; ++i) {
+        if (account_password_is_set(i)) return 1;
+    }
+    return 0;
+}
+
+static void auth_superblock_initialize(unsigned char *sector)
+{
+    static const unsigned char magic[4] = {'A', 'U', 'T', 'H'};
+    for (unsigned int i = AUTH_SUPERBLOCK_MAGIC_OFFSET;
+         i < DISK_SECTOR_SIZE; ++i) sector[i] = 0U;
+    for (unsigned int i = 0U; i < 4U; ++i) {
+        sector[AUTH_SUPERBLOCK_MAGIC_OFFSET + i] = magic[i];
+    }
+    sector[AUTH_SUPERBLOCK_VERSION_OFFSET] = 1U;
+    sector[AUTH_SUPERBLOCK_COUNT_OFFSET] = ACCOUNT_COUNT;
+    for (unsigned int i = 0U; i < ACCOUNT_COUNT; ++i) {
+        unsigned int offset = AUTH_SUPERBLOCK_RECORDS_OFFSET +
+                              i * AUTH_RECORD_SIZE;
+        sector[offset] = (unsigned char)(user_accounts[i].uid & 0xFFU);
+        sector[offset + 1U] = (unsigned char)(user_accounts[i].uid >> 8);
+    }
+}
+
+static int auth_superblock_load(const unsigned char *sector,
+                                unsigned int filesystem_version)
+{
+    static const unsigned char magic[4] = {'A', 'U', 'T', 'H'};
+    for (unsigned int i = 0U; i < ACCOUNT_COUNT; ++i) {
+        account_credentials[i].uid = user_accounts[i].uid;
+        account_credentials[i].enabled = 0U;
+        for (unsigned int j = 0U; j < AUTH_SALT_SIZE; ++j) {
+            account_credentials[i].salt[j] = 0U;
+        }
+        for (unsigned int j = 0U; j < AUTH_DIGEST_SIZE; ++j) {
+            account_credentials[i].digest[j] = 0U;
+        }
+    }
+    if (filesystem_version < 6U) {
+        for (unsigned int i = AUTH_SUPERBLOCK_MAGIC_OFFSET;
+             i < DISK_SECTOR_SIZE; ++i) {
+            if (sector[i] != 0U) return FILESYSTEM_FORMAT_ERROR;
+        }
+        return 0;
+    }
+    for (unsigned int i = 0U; i < 4U; ++i) {
+        if (sector[AUTH_SUPERBLOCK_MAGIC_OFFSET + i] != magic[i]) {
+            return FILESYSTEM_CORRUPT_ERROR;
+        }
+    }
+    if (sector[AUTH_SUPERBLOCK_VERSION_OFFSET] != 1U ||
+        sector[AUTH_SUPERBLOCK_COUNT_OFFSET] != ACCOUNT_COUNT ||
+        sector[18U] != 0U || sector[19U] != 0U) {
+        return FILESYSTEM_CORRUPT_ERROR;
+    }
+    for (unsigned int i = 0U; i < ACCOUNT_COUNT; ++i) {
+        unsigned int offset = AUTH_SUPERBLOCK_RECORDS_OFFSET +
+                              i * AUTH_RECORD_SIZE;
+        unsigned short uid = (unsigned short)sector[offset] |
+                             ((unsigned short)sector[offset + 1U] << 8);
+        if (uid != user_accounts[i].uid || sector[offset + 2U] > 1U ||
+            sector[offset + 3U] != 0U) {
+            return FILESYSTEM_CORRUPT_ERROR;
+        }
+        account_credentials[i].enabled = sector[offset + 2U];
+        for (unsigned int j = 0U; j < AUTH_SALT_SIZE; ++j) {
+            account_credentials[i].salt[j] = sector[offset + 4U + j];
+        }
+        for (unsigned int j = 0U; j < AUTH_DIGEST_SIZE; ++j) {
+            account_credentials[i].digest[j] = sector[offset + 20U + j];
+        }
+        if (account_credentials[i].enabled == 0U) {
+            for (unsigned int j = 0U; j < AUTH_SALT_SIZE; ++j) {
+                if (account_credentials[i].salt[j] != 0U) {
+                    return FILESYSTEM_CORRUPT_ERROR;
+                }
+            }
+            for (unsigned int j = 0U; j < AUTH_DIGEST_SIZE; ++j) {
+                if (account_credentials[i].digest[j] != 0U) {
+                    return FILESYSTEM_CORRUPT_ERROR;
+                }
+            }
+        }
+    }
+    for (unsigned int i = AUTH_SUPERBLOCK_RECORDS_OFFSET +
+                         ACCOUNT_COUNT * AUTH_RECORD_SIZE;
+         i < DISK_SECTOR_SIZE; ++i) {
+        if (sector[i] != 0U) return FILESYSTEM_CORRUPT_ERROR;
+    }
+    return 0;
+}
+
+static void auth_superblock_save(unsigned char *sector)
+{
+    auth_superblock_initialize(sector);
+    for (unsigned int i = 0U; i < ACCOUNT_COUNT; ++i) {
+        unsigned int offset = AUTH_SUPERBLOCK_RECORDS_OFFSET +
+                              i * AUTH_RECORD_SIZE;
+        sector[offset + 2U] = account_credentials[i].enabled;
+        for (unsigned int j = 0U; j < AUTH_SALT_SIZE; ++j) {
+            sector[offset + 4U + j] = account_credentials[i].salt[j];
+        }
+        for (unsigned int j = 0U; j < AUTH_DIGEST_SIZE; ++j) {
+            sector[offset + 20U + j] = account_credentials[i].digest[j];
+        }
+    }
+}
+
+static void auth_generate_salt(unsigned short uid,
+                               unsigned char salt[AUTH_SALT_SIZE])
+{
+    unsigned int low = 0U;
+    unsigned int high = 0U;
+    __asm__ volatile ("rdtsc" : "=a" (low), "=d" (high));
+    unsigned int state = low ^ high ^ timer_ticks() ^
+                         ((unsigned int)uid << 16) ^ ++auth_salt_counter;
+    if (state == 0U) state = 0xA341316CU;
+    for (unsigned int i = 0U; i < AUTH_SALT_SIZE; ++i) {
+        state ^= state << 13U;
+        state ^= state >> 17U;
+        state ^= state << 5U;
+        salt[i] = (unsigned char)(state >> ((i & 3U) * 8U));
+    }
+}
+
+static int auth_superblock_write(void)
+{
+    unsigned char sector[DISK_SECTOR_SIZE];
+    int result = block_read_sectors(FILESYSTEM_SUPER_LBA, 1U, sector);
+    if (result < 0 || !filesystem_has_magic(sector) ||
+        sector[8] != FILESYSTEM_VERSION) {
+        return result < 0 ? result : FILESYSTEM_CORRUPT_ERROR;
+    }
+    auth_superblock_save(sector);
+    result = block_write_sectors(FILESYSTEM_SUPER_LBA, 1U, sector);
+    if (result < 0) file_store_ready = 0;
+    return result;
 }
 
 static void put_file_mode(unsigned short mode)
@@ -3549,6 +3968,7 @@ static void filesystem_make_superblock(unsigned char *sector)
         sector[i] = filesystem_magic[i];
     }
     sector[8] = FILESYSTEM_VERSION; /* Little-endian version number. */
+    auth_superblock_initialize(sector);
 }
 
 static int filesystem_has_magic(const unsigned char *sector)
@@ -3843,6 +4263,12 @@ static int initialize_file_store(void)
         return file_store_error;
     }
 
+    result = auth_superblock_load(superblock, version);
+    if (result < 0) {
+        file_store_error = result;
+        return result;
+    }
+
     if (version >= 4U) {
         result = filesystem_load_fat();
         if (result < 0) {
@@ -3873,7 +4299,7 @@ static int initialize_file_store(void)
         unsigned int offset = slot * FILESYSTEM_ENTRY_SIZE;
         unsigned char used = directory[offset + 18U];
         if (used == 0U) {
-            if (version == FILESYSTEM_VERSION) {
+            if (version >= 5U) {
                 for (unsigned int byte = 0U; byte < FILESYSTEM_ENTRY_SIZE; ++byte) {
                     if (directory[offset + byte] != 0U) {
                         file_store_error = FILESYSTEM_CORRUPT_ERROR;
@@ -4106,13 +4532,14 @@ static int initialize_file_store(void)
             file_store_error = result;
             return result;
         }
+        auth_superblock_initialize(superblock);
         superblock[8] = FILESYSTEM_VERSION;
         result = block_write_sectors(FILESYSTEM_SUPER_LBA, 1U, superblock);
         if (result < 0) {
             file_store_error = result;
             return result;
         }
-    } else if (version < FILESYSTEM_VERSION) {
+    } else if (version == 4U) {
         /* Version 4 already uses the FAT data area. Add default root-owned
            permissions without moving file data or reallocating clusters. */
         for (unsigned int slot = 0U; slot < MAX_FILES; ++slot) {
@@ -4127,6 +4554,17 @@ static int initialize_file_store(void)
             file_store_error = result;
             return result;
         }
+        auth_superblock_initialize(superblock);
+        superblock[8] = FILESYSTEM_VERSION;
+        result = block_write_sectors(FILESYSTEM_SUPER_LBA, 1U, superblock);
+        if (result < 0) {
+            file_store_error = result;
+            return result;
+        }
+    } else if (version == 5U) {
+        /* Version 5 already stores owner and mode fields. Add credentials
+           without changing the directory, FAT, or file data. */
+        auth_superblock_initialize(superblock);
         superblock[8] = FILESYSTEM_VERSION;
         result = block_write_sectors(FILESYSTEM_SUPER_LBA, 1U, superblock);
         if (result < 0) {
@@ -5446,6 +5884,195 @@ static void show_prompt(void)
     put_string("tinyos> ");
 }
 
+static void auth_clear_input(void)
+{
+    secure_zero(auth_input, sizeof(auth_input));
+    auth_input_length = 0U;
+}
+
+static void auth_clear_secrets(void)
+{
+    auth_clear_input();
+    secure_zero(auth_pending_password, sizeof(auth_pending_password));
+}
+
+static void auth_begin_login(void)
+{
+    login_required = 1;
+    session_uid = 0xFFFFU;
+    session_gid = 0xFFFFU;
+    process_uid = 0xFFFFU;
+    process_gid = 0xFFFFU;
+    if (current_task_id < MAX_TASKS) {
+        tasks[current_task_id].uid = 0xFFFFU;
+        tasks[current_task_id].gid = 0xFFFFU;
+    }
+    auth_flow = AUTH_FLOW_LOGIN_NAME;
+    auth_username_visible = 1;
+    auth_clear_secrets();
+    put_string("login: ");
+}
+
+static void auth_begin_password_change(const char *name)
+{
+    const struct user_account *account = name == 0
+        ? account_by_uid(session_uid) : account_by_name(name);
+    if (account == 0) {
+        put_string("Usage: passwd [root|guest]\n");
+        return;
+    }
+    if (session_uid != ACCOUNT_UID_ROOT && account->uid != session_uid) {
+        put_string("Permission denied: only root can set another account's password.\n");
+        return;
+    }
+    if (account->uid != ACCOUNT_UID_ROOT &&
+        !account_password_is_set((unsigned int)account_index_by_uid(
+            ACCOUNT_UID_ROOT))) {
+        put_string("Set the root password before enabling another account.\n");
+        return;
+    }
+    if (!file_store_ready) {
+        report_file_store_unavailable();
+        return;
+    }
+    int index = account_index_by_uid(account->uid);
+    if (index < 0) {
+        put_string("Password setup failed: account is unavailable.\n");
+        return;
+    }
+    auth_target_index = (unsigned int)index;
+    auth_flow = AUTH_FLOW_PASSWORD_NEW;
+    auth_username_visible = 0;
+    auth_clear_secrets();
+    put_string("New password (8-31 characters; input hidden): ");
+}
+
+static void auth_finish_password_change(void)
+{
+    struct account_credential previous = account_credentials[auth_target_index];
+    struct account_credential *credential =
+        &account_credentials[auth_target_index];
+    auth_generate_salt(credential->uid, credential->salt);
+    password_hash(auth_pending_password, credential->salt, credential->digest);
+    credential->enabled = 1U;
+    int result = auth_superblock_write();
+    if (result < 0) {
+        account_credentials[auth_target_index] = previous;
+        put_string("Password save failed: ");
+        put_string(block_error_string(result));
+        put_char('\n');
+    } else {
+        put_string("Password saved for ");
+        put_string(user_accounts[auth_target_index].name);
+        put_string(".\n");
+    }
+    auth_flow = AUTH_FLOW_NONE;
+    auth_clear_secrets();
+    show_prompt();
+}
+
+static void auth_handle_character(char character)
+{
+    if (character == '\b') {
+        if (auth_input_length > 0U) {
+            --auth_input_length;
+            auth_input[auth_input_length] = '\0';
+            if (auth_username_visible) put_char('\b');
+        }
+        return;
+    }
+    if (character != '\n') {
+        if (character != '\0' && auth_input_length < AUTH_INPUT_MAX - 1U) {
+            auth_input[auth_input_length++] = character;
+            auth_input[auth_input_length] = '\0';
+            if (auth_username_visible) put_char(character);
+        }
+        return;
+    }
+
+    put_char('\n');
+    if (auth_flow == AUTH_FLOW_LOGIN_NAME) {
+        const struct user_account *account = account_by_name(auth_input);
+        int index = account == 0 ? -1 : account_index_by_uid(account->uid);
+        if (index < 0 || !account_password_is_set((unsigned int)index)) {
+            put_string("Login failed.\n");
+            auth_begin_login();
+            return;
+        }
+        auth_target_index = (unsigned int)index;
+        auth_flow = AUTH_FLOW_LOGIN_PASSWORD;
+        auth_username_visible = 0;
+        auth_clear_input();
+        put_string("password (input hidden): ");
+        return;
+    }
+    if (auth_flow == AUTH_FLOW_LOGIN_PASSWORD) {
+        unsigned char candidate[AUTH_DIGEST_SIZE];
+        struct account_credential *credential =
+            &account_credentials[auth_target_index];
+        password_hash(auth_input, credential->salt, candidate);
+        int accepted = bytes_equal_constant_time(candidate,
+                                                  credential->digest,
+                                                  AUTH_DIGEST_SIZE);
+        secure_zero(candidate, sizeof(candidate));
+        if (accepted) {
+            session_uid = user_accounts[auth_target_index].uid;
+            session_gid = user_accounts[auth_target_index].gid;
+            process_uid = session_uid;
+            process_gid = session_gid;
+            if (current_task_id < MAX_TASKS) {
+                tasks[current_task_id].uid = session_uid;
+                tasks[current_task_id].gid = session_gid;
+            }
+            login_required = 0;
+            auth_flow = AUTH_FLOW_NONE;
+            auth_clear_secrets();
+            put_string("Welcome, ");
+            put_string(user_accounts[auth_target_index].name);
+            put_string(".\n");
+            show_prompt();
+        } else {
+            put_string("Login failed.\n");
+            auth_begin_login();
+        }
+        return;
+    }
+    if (auth_flow == AUTH_FLOW_PASSWORD_NEW) {
+        if (auth_input_length < AUTH_PASSWORD_MIN) {
+            put_string("Password is too short; use at least 8 characters.\n");
+            auth_flow = AUTH_FLOW_NONE;
+            auth_clear_secrets();
+            show_prompt();
+            return;
+        }
+        for (unsigned int i = 0U; i <= auth_input_length; ++i) {
+            auth_pending_password[i] = auth_input[i];
+        }
+        auth_flow = AUTH_FLOW_PASSWORD_CONFIRM;
+        auth_clear_input();
+        auth_username_visible = 0;
+        put_string("Confirm password (input hidden): ");
+        return;
+    }
+    if (auth_flow == AUTH_FLOW_PASSWORD_CONFIRM) {
+        if (!strings_equal(auth_input, auth_pending_password)) {
+            put_string("Passwords did not match. Password unchanged.\n");
+            auth_flow = AUTH_FLOW_NONE;
+            auth_clear_secrets();
+            show_prompt();
+            return;
+        }
+        auth_finish_password_change();
+    }
+}
+
+static void auth_logout(void)
+{
+    process_uid = ACCOUNT_UID_ROOT;
+    process_gid = ACCOUNT_GID_ROOT;
+    auth_begin_login();
+}
+
 static void show_memory_info(void)
 {
     if (!memory_info_available) {
@@ -5647,7 +6274,7 @@ static void show_filesystem_info(void)
 
     put_string("TinyOS filesystem: ready\nFormat version: ");
     put_unsigned(FILESYSTEM_VERSION);
-    put_string(" (legacy versions 1-3 migrate to this format)\nSector size: ");
+    put_string(" (versions 1-5 migrate forward; file data is preserved)\nSector size: ");
     put_unsigned(DISK_SECTOR_SIZE);
     put_string(" bytes\nSuperblock: LBA ");
     put_unsigned(FILESYSTEM_SUPER_LBA);
@@ -6232,7 +6859,7 @@ static void run_command(void)
     }
 
     if (command_is("help")) {
-        put_string("Commands: help, about, users, whoami, stat <entry>, permcheck <entry>, chmod <mode> <entry>, taskinfo, taskdemo, sleepdemo, preemptdemo, meminfo, mmap, pages, paging, vminfo, vmtest, pfdemo, heapinfo, heapcheck, heapdemo, alloc, free [address], uptime, pci, mouseinfo, fbinfo, gfxdemo, uidemo, desktop, diskinfo, fsinfo, disktest, df, fscheck <file>, fsck, fsbounds, clear, echo <text>, ring3demo, syscalldemo, usermemdemo, elfdemo, addrspacedemo, install hello|filedemo, run <app>\n");
+        put_string("Commands: help, about, users, whoami, passwd [root|guest], login, logout, stat <entry>, permcheck <entry>, chmod <mode> <entry>, taskinfo, taskdemo, sleepdemo, preemptdemo, meminfo, mmap, pages, paging, vminfo, vmtest, pfdemo, heapinfo, heapcheck, heapdemo, alloc, free [address], uptime, pci, mouseinfo, fbinfo, gfxdemo, uidemo, desktop, diskinfo, fsinfo, disktest, df, fscheck <file>, fsck, fsbounds, clear, echo <text>, ring3demo, syscalldemo, usermemdemo, elfdemo, addrspacedemo, install hello|filedemo, run <app>\n");
         put_string("Apps: install hello or install filedemo saves a sample ELF; run <name> loads <name>.elf from the current directory.\n");
         put_string("App file syscalls: open(name, flags), read(handle, buffer, count), write(handle, buffer, count), close(handle). Flags: read=1, write=2, create=4, truncate=8. Each I/O call is limited to 128 bytes.\n");
         put_string("Files: ls, mkdir <name>, cd <name|..|/>, pwd, rmdir <name>, rename <old> <new>\n");
@@ -6240,6 +6867,7 @@ static void run_command(void)
         put_string("       chmod <mode> <entry> changes permissions (root only); mode is octal, e.g. 0640.\n");
         put_string("       permcheck <entry> shows which owner/group/other permissions the guest account would receive.\n");
         put_string("       File access uses owner/group/other rwx permissions; new files use 0644, directories 0755.\n");
+        put_string("Accounts: passwd [root|guest] sets a password; login authenticates after logout or reboot.\n");
         put_string("       fscheck <file> validates disk metadata, cluster links, and file data.\n");
         put_string("       fsck checks the full filesystem; fsck repair previews orphan cleanup; fsbounds checks full-disk and invalid-bound handling without disk writes.\n");
         put_string("Files persist on disk; 16 entries, 15-char names, up to 32768 chars per file.\n");
@@ -6284,15 +6912,33 @@ static void run_command(void)
         put_string(" seconds\n");
     } else if (command_is("about")) {
         put_string("TinyOS is a small educational operating system.\n");
+    } else if (command_is("passwd")) {
+        auth_begin_password_change(0);
+    } else if (command_starts_with("passwd ")) {
+        auth_begin_password_change(command_args_after("passwd "));
+    } else if (command_is("login")) {
+        if (login_required) auth_begin_login();
+        else put_string("Already logged in; use logout first.\n");
+    } else if (command_is("logout")) {
+        if (login_required) {
+            put_string("No account is logged in.\n");
+        } else if (!account_password_is_set((unsigned int)account_index_by_uid(
+                       ACCOUNT_UID_ROOT))) {
+            put_string("Set the root password before logging out.\n");
+        } else {
+            auth_logout();
+        }
     } else if (command_is("users")) {
-        put_string("Accounts (password login is a later milestone):\n");
+        put_string("Accounts:\n");
         for (unsigned int i = 0U; i < ACCOUNT_COUNT; ++i) {
             put_string(user_accounts[i].name);
             put_string(" uid=");
             put_unsigned(user_accounts[i].uid);
             put_string(" gid=");
             put_unsigned(user_accounts[i].gid);
-            put_string(user_accounts[i].administrator ? " administrator\n" : " standard\n");
+            put_string(user_accounts[i].administrator ? " administrator" : " standard");
+            put_string(account_password_is_set(i) ? " password=set\n" :
+                                                    " password=unset\n");
         }
     } else if (command_is("whoami")) {
         const struct user_account *account = account_by_uid(session_uid);
@@ -7159,7 +7805,7 @@ write_done:;
 
     command_length = 0;
     command[0] = '\0';
-    show_prompt();
+    if (auth_flow == AUTH_FLOW_NONE) show_prompt();
 }
 
 /* Returns the next buffered keyboard character, or '\0' if the buffer is
@@ -7268,7 +7914,15 @@ void kernel_main(unsigned int boot_magic, unsigned int info_address)
     put_string(mouse_result ? "PS/2 mouse ready on IRQ 12.\n"
                             : "PS/2 mouse unavailable.\n");
     show_framebuffer_info();
-    show_prompt();
+    if (any_account_password_is_set()) {
+        auth_begin_login();
+    } else {
+        session_uid = ACCOUNT_UID_ROOT;
+        session_gid = ACCOUNT_GID_ROOT;
+        login_required = 0;
+        put_string("First boot: set an account password with passwd.\n");
+        show_prompt();
+    }
 
     /* Enable interrupts so timer, keyboard, and mouse drivers can run. */
     __asm__ volatile ("sti");
@@ -7286,6 +7940,11 @@ void kernel_main(unsigned int boot_magic, unsigned int info_address)
                            &mouse_pointer_y);
 
         char character = keyboard_read_char();
+
+        if (login_required || auth_flow != AUTH_FLOW_NONE) {
+            auth_handle_character(character);
+            continue;
+        }
 
         if (character == '\n') {
             put_char('\n');
