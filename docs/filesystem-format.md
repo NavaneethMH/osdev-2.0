@@ -6,13 +6,13 @@ This document describes the current on-disk filesystem format used by TinyOS. Th
 
 The configured QEMU disk is a 16 MiB raw image with 32,768 sectors of 512 bytes each. TinyOS reserves LBAs 0 through 4095 for its filesystem metadata and data. LBA 4096 is reserved for the `disktest` command and is not part of the filesystem. Sectors after LBA 4096 are left unused by the current filesystem.
 
-| LBA range | Size | Purpose in format version 4 |
+| LBA range | Size | Purpose in format versions 4-5 |
 | --- | ---: | --- |
 | 0 | 1 sector | Superblock: `TINYFS01` magic and version byte |
 | 1 | 1 sector | Directory table: 16 records, 32 bytes each |
-| 2-129 | 128 sectors | Legacy fixed-slot file data used by versions 1-3; unused by version 4 |
-| 130-145 | 16 sectors | Version 4 allocation table (FAT), 4,096 little-endian 16-bit entries |
-| 146-4095 | 3,950 sectors | Version 4 file-data clusters, one sector per cluster |
+| 2-129 | 128 sectors | Legacy fixed-slot file data used by versions 1-3; unused by versions 4-5 |
+| 130-145 | 16 sectors | Allocation table (FAT), 4,096 little-endian 16-bit entries |
+| 146-4095 | 3,950 sectors | File-data clusters, one sector per cluster |
 | 4096 | 1 sector | Reserved for the disk read/write test; never allocated to files |
 | 4097-32767 | 28,671 sectors | Unused by the current TinyOS filesystem |
 
@@ -20,20 +20,21 @@ The first-format path only formats a blank filesystem region. If the superblock 
 
 ## Superblock and versioning
 
-The superblock is the 512-byte sector at LBA 0. Bytes 0-7 contain the ASCII magic `TINYFS01`; byte 8 contains the one-byte format version. A newly formatted disk uses version 4. Bytes 9-11 are checked as zero when loading; freshly formatted superblocks zero the rest of the sector as well.
+The superblock is the 512-byte sector at LBA 0. Bytes 0-7 contain the ASCII magic `TINYFS01`; byte 8 contains the one-byte format version. A newly formatted disk uses version 5. Bytes 9-11 are checked as zero when loading; freshly formatted superblocks zero the rest of the sector as well.
 
-TinyOS recognizes versions 1, 2, 3, and 4. Versions 1-3 use fixed data slots and are migrated in place to version 4 during initialization. Before the migration uses the version 4 FAT and data area, it verifies that LBAs 130-4095 are blank. It writes migrated data, the FAT, and the directory before updating the superblock version to 4. Unknown versions fail with a format error; corrupt metadata fails with a corruption error.
+TinyOS recognizes versions 1 through 5. Versions 1-3 use fixed data slots and are migrated in place to version 5 during initialization. Before migration uses the FAT and data area, it verifies that LBAs 130-4095 are blank. It writes migrated data, the FAT, and the directory before updating the superblock version. Version 4 already uses the FAT data area; its migration adds root ownership and default modes to each entry, rewrites only the directory, and then updates the superblock to version 5. Unknown versions fail with a format error; corrupt metadata fails with a corruption error.
 
 | Version | Maximum file text length | Entry behavior |
 | --- | ---: | --- |
 | 1 | 256 bytes | Files only; entries load in the root directory |
 | 2 | 256 bytes | File and directory type and parent fields are available |
 | 3 | 4,096 bytes | File and directory entries with fixed-slot data |
-| 4 | 32,768 bytes | File and directory entries with dynamically allocated clusters |
+| 4 | 32,768 bytes | File and directory entries with dynamically allocated clusters; bytes 25-31 reserved |
+| 5 | 32,768 bytes | Version 4 clusters plus persistent owner UID, owner GID, and permission mode |
 
 The current kernel constant is `FILESYSTEM_VERSION` in `kernel.c`. Increase the version when an incompatible on-disk layout or interpretation changes, and add an explicit reader/migration path when old disks should remain usable. Do not silently reinterpret an existing version.
 
-At startup, invalid metadata or file chains keep the file store unavailable. Version 4 orphaned allocations are preserved instead of being silently discarded; `fsck` can inspect the disk, and `fsck repair` previews cleanup before the user confirms it with `fsck repair confirm`. Before a normal file command runs, TinyOS audits the directory, FAT, chains, and file data and refuses the operation if the on-disk state differs from the checked in-memory state. A disk I/O error during a metadata transaction disables file commands for the rest of that boot when the on-disk result may be uncertain.
+At startup, invalid metadata or file chains keep the file store unavailable. Version 5 orphaned allocations are preserved instead of being silently discarded; `fsck` can inspect the disk, and `fsck repair` previews cleanup before the user confirms it with `fsck repair confirm`. Before a normal file command runs, TinyOS audits the directory, FAT, chains, and file data and refuses the operation if the on-disk state differs from the checked in-memory state. A disk I/O error during a metadata transaction disables file commands for the rest of that boot when the on-disk result may be uncertain.
 
 ## Directory table
 
@@ -48,9 +49,12 @@ LBA 1 contains 16 records, each 32 bytes. Integer fields are little-endian. A re
 | 20 | 1 byte | Parent entry index; `0xFF` means the root directory |
 | 21-22 | 2 bytes | First data-cluster index; `0xFFFF` for no clusters |
 | 23-24 | 2 bytes | Number of data clusters |
-| 25-31 | 7 bytes | Reserved; written as zero |
+| 25-26 | 2 bytes | Owner user ID (little-endian unsigned 16-bit value) |
+| 27-28 | 2 bytes | Owner group ID (little-endian unsigned 16-bit value) |
+| 29-30 | 2 bytes | Permission mode (little-endian unsigned 16-bit value; only `0777` bits are valid) |
+| 31 | 1 byte | Reserved; written as zero |
 
-Versions 1-3 do not use all version 4 fields. The loader checks names, entry types, parent references, lengths, and version-4 cluster metadata before marking the store ready. The filesystem holds at most 16 files and directories combined. File contents are NUL-terminated text, so embedded zero bytes are not supported.
+Versions 1-3 do not use all version 4 fields; version 4 requires bytes 25-31 to be zero. Version 5 validates that each owner UID and GID belongs to the built-in account table and rejects mode bits outside `0777`. The initial accounts are `root` (UID/GID 0) and `guest` (UID/GID 1000). New regular files use mode `0644`; directories use `0755`. Installed sample applications add execute bits. Access checks use owner, group, or other read/write/execute bits; UID 0 bypasses discretionary file checks. Directory creation/removal/rename requires write and execute permission on the parent, and path traversal requires execute permission on directories. The filesystem holds at most 16 files and directories combined. File contents are NUL-terminated text, so embedded zero bytes are not supported.
 
 ## Allocation table and data clusters
 
@@ -68,7 +72,7 @@ With 16 directory entries and a 64-cluster per-file limit, normal files can curr
 
 ## Legacy fixed-slot data
 
-Versions 1-3 store a file's first 512-byte chunk at LBA `2 + entry_index`. Remaining chunks use LBAs `18 + entry_index * 7 + (chunk_index - 1)`, for up to eight sectors per file. Version 4 does not read or write these fixed slots after migration; it follows each file's cluster chain instead.
+Versions 1-3 store a file's first 512-byte chunk at LBA `2 + entry_index`. Remaining chunks use LBAs `18 + entry_index * 7 + (chunk_index - 1)`, for up to eight sectors per file. Versions 4-5 do not read or write these fixed slots after migration; they follow each file's cluster chain instead.
 
 ## VM inspection
 

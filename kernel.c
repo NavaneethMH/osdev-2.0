@@ -59,13 +59,24 @@
 #define FILESYSTEM_MAX_FILE_SECTORS \
     ((FILE_CONTENT_MAX + DISK_SECTOR_SIZE - 1U) / DISK_SECTOR_SIZE)
 #define FILESYSTEM_ENTRY_SIZE 32U
-#define FILESYSTEM_VERSION 4U
+#define FILESYSTEM_VERSION 5U
 #define FILE_PARENT_ROOT 0xFFU
 #define ENTRY_TYPE_FILE 0U
 #define ENTRY_TYPE_DIRECTORY 1U
 #define FILESYSTEM_FORMAT_ERROR (-100)
 #define FILESYSTEM_CORRUPT_ERROR (-101)
 #define FILESYSTEM_FULL_ERROR (-102)
+#define ACCOUNT_UID_ROOT 0U
+#define ACCOUNT_GID_ROOT 0U
+#define ACCOUNT_UID_GUEST 1000U
+#define ACCOUNT_GID_GUEST 1000U
+#define ACCOUNT_COUNT 2U
+#define FILE_MODE_DEFAULT_FILE 0644U
+#define FILE_MODE_DEFAULT_DIRECTORY 0755U
+#define FILE_MODE_VALID_MASK 0777U
+#define FILE_ACCESS_EXECUTE 1U
+#define FILE_ACCESS_WRITE 2U
+#define FILE_ACCESS_READ 4U
 
 struct multiboot_info {
     unsigned int flags;
@@ -204,6 +215,7 @@ static int desktop_editor_dirty = 0;
 static const char *desktop_editor_status = "";
 static int command_is(const char *expected);
 static int command_starts_with(const char *prefix);
+static void put_char(char character);
 static void run_command(void);
 static void show_prompt(void);
 static unsigned int entries_in_directory(unsigned char parent);
@@ -287,6 +299,8 @@ struct app_file_handle {
     unsigned int slot;
     unsigned int offset;
     unsigned int flags;
+    unsigned short uid;
+    unsigned short gid;
     int open;
 };
 
@@ -318,6 +332,8 @@ struct task_context {
 struct task_control_block {
     unsigned int id;
     volatile enum task_state state;
+    unsigned short uid;
+    unsigned short gid;
     char name[TASK_NAME_MAX + 1U];
     struct task_context context;
     /* Interrupt frames are used by the timer scheduler, separately from the
@@ -356,7 +372,106 @@ struct file_entry {
     unsigned char parent;
     unsigned short first_cluster;
     unsigned short cluster_count;
+    unsigned short owner_uid;
+    unsigned short owner_gid;
+    unsigned short mode;
 };
+
+struct user_account {
+    unsigned short uid;
+    unsigned short gid;
+    const char *name;
+    int administrator;
+};
+
+static const struct user_account user_accounts[ACCOUNT_COUNT] = {
+    {ACCOUNT_UID_ROOT, ACCOUNT_GID_ROOT, "root", 1},
+    {ACCOUNT_UID_GUEST, ACCOUNT_GID_GUEST, "guest", 0}
+};
+static unsigned short session_uid = ACCOUNT_UID_ROOT;
+static unsigned short session_gid = ACCOUNT_GID_ROOT;
+static unsigned short process_uid = ACCOUNT_UID_ROOT;
+static unsigned short process_gid = ACCOUNT_GID_ROOT;
+static int strings_equal(const char *a, const char *b);
+
+static const struct user_account *account_by_uid(unsigned short uid)
+{
+    for (unsigned int i = 0U; i < ACCOUNT_COUNT; ++i) {
+        if (user_accounts[i].uid == uid) return &user_accounts[i];
+    }
+    return 0;
+}
+
+static int account_group_exists(unsigned short gid)
+{
+    for (unsigned int i = 0U; i < ACCOUNT_COUNT; ++i) {
+        if (user_accounts[i].gid == gid) return 1;
+    }
+    return 0;
+}
+
+static void put_file_mode(unsigned short mode)
+{
+    static const unsigned short bits[9] = {
+        0400U, 0200U, 0100U, 0040U, 0020U, 0010U, 0004U, 0002U, 0001U
+    };
+    static const char labels[9] = {'r', 'w', 'x', 'r', 'w', 'x', 'r', 'w', 'x'};
+    for (unsigned int i = 0U; i < 9U; ++i) {
+        put_char((mode & bits[i]) != 0U ? labels[i] : '-');
+    }
+}
+
+static unsigned short file_default_mode(int is_directory)
+{
+    return is_directory ? FILE_MODE_DEFAULT_DIRECTORY : FILE_MODE_DEFAULT_FILE;
+}
+
+static void file_set_default_permissions(struct file_entry *file,
+                                         int is_directory)
+{
+    file->owner_uid = session_uid;
+    file->owner_gid = session_gid;
+    file->mode = file_default_mode(is_directory);
+}
+
+static int file_access_allowed(const struct file_entry *file,
+                              unsigned short uid, unsigned short gid,
+                              unsigned int requested)
+{
+    if (file == 0 || !file->used || (requested & ~7U) != 0U) return 0;
+    if (uid == ACCOUNT_UID_ROOT) return 1;
+
+    unsigned int shift = uid == file->owner_uid ? 6U :
+        (gid == file->owner_gid ? 3U : 0U);
+    unsigned int granted = (file->mode >> shift) & 7U;
+    return (granted & requested) == requested;
+}
+
+static unsigned short current_process_uid(void)
+{
+    return current_task_id < MAX_TASKS ? tasks[current_task_id].uid : process_uid;
+}
+
+static unsigned short current_process_gid(void)
+{
+    return current_task_id < MAX_TASKS ? tasks[current_task_id].gid : process_gid;
+}
+
+static int file_parse_octal_mode(const char *text, unsigned short *mode)
+{
+    unsigned int value = 0U;
+    unsigned int digits = 0U;
+    if (text == 0 || mode == 0) return 0;
+    while (text[digits] >= '0' && text[digits] <= '7') {
+        if (digits >= 4U) return 0;
+        value = value * 8U + (unsigned int)(text[digits] - '0');
+        ++digits;
+    }
+    if (digits == 0U || text[digits] != '\0' ||
+        value > FILE_MODE_VALID_MASK) return 0;
+    *mode = (unsigned short)value;
+    return 1;
+}
 
 /* Freestanding builds cannot rely on the compiler-provided libc memcpy. */
 static void file_entry_copy(struct file_entry *destination,
@@ -375,11 +490,34 @@ static void file_entry_copy(struct file_entry *destination,
     destination->parent = source->parent;
     destination->first_cluster = source->first_cluster;
     destination->cluster_count = source->cluster_count;
+    destination->owner_uid = source->owner_uid;
+    destination->owner_gid = source->owner_gid;
+    destination->mode = source->mode;
 }
 
 static struct file_entry files[MAX_FILES];
-static int filesystem_save_change(unsigned int slot,
-                                  const struct file_entry *previous);
+static int file_parent_allows(unsigned char parent,
+                              unsigned short uid, unsigned short gid,
+                              unsigned int requested)
+{
+    unsigned char ancestor = parent;
+    for (unsigned int depth = 0U; ancestor != FILE_PARENT_ROOT; ++depth) {
+        if (depth >= MAX_FILES || ancestor >= MAX_FILES ||
+            !files[ancestor].used || !files[ancestor].is_directory ||
+            !file_access_allowed(&files[ancestor], uid, gid,
+                                 FILE_ACCESS_EXECUTE)) {
+            return 0;
+        }
+        ancestor = files[ancestor].parent;
+    }
+    if (uid == ACCOUNT_UID_ROOT) return 1;
+    if (parent == FILE_PARENT_ROOT) {
+        unsigned int granted = (FILE_MODE_DEFAULT_DIRECTORY >> 0U) & 7U;
+        return (granted & requested) == requested;
+    }
+    return file_access_allowed(&files[parent], uid, gid, requested);
+}
+
 /* Shared transaction backup avoids large per-command stack allocations. */
 static struct file_entry file_entry_backup;
 static unsigned short filesystem_fat[FILESYSTEM_FAT_ENTRIES];
@@ -392,6 +530,8 @@ static int file_store_ready = 0;
 static int file_store_error = 0;
 static unsigned char current_directory = FILE_PARENT_ROOT;
 static void report_file_store_unavailable(void);
+static int filesystem_save_change(unsigned int slot,
+                                 const struct file_entry *previous);
 
 static void clear_screen(void)
 {
@@ -892,8 +1032,23 @@ static void desktop_draw_browser(const struct desktop_window *window,
         return;
     }
 
+    if (!file_parent_allows(current_directory, session_uid, session_gid,
+                            FILE_ACCESS_READ | FILE_ACCESS_EXECUTE)) {
+        display_draw_text(window->x + 14U, window->y + 52U,
+                          "Permission denied for this folder.",
+                          DISPLAY_COLOR_WHITE, 0x1D2933U);
+        return;
+    }
+
     if (selected_file >= 0 && selected_file < (int)MAX_FILES &&
         files[selected_file].used && !files[selected_file].is_directory) {
+        if (!file_access_allowed(&files[selected_file], session_uid,
+                                 session_gid, FILE_ACCESS_READ)) {
+            display_draw_text(window->x + 14U, window->y + 52U,
+                              "Permission denied: file is not readable.",
+                              DISPLAY_COLOR_WHITE, 0x1D2933U);
+            return;
+        }
         display_fill_rect(window->x + window->width - 154U,
                           window->y + 42U, 64U, 22U, 0x2D7180U);
         display_draw_text(window->x + window->width - 148U,
@@ -1102,6 +1257,11 @@ static int desktop_editor_open_file(int slot)
         desktop_editor_status = "Select a file first.";
         return 0;
     }
+    if (!file_access_allowed(&files[slot], session_uid, session_gid,
+                             FILE_ACCESS_READ)) {
+        desktop_editor_status = "Permission denied: file is not readable.";
+        return 0;
+    }
     unsigned int length = 0U;
     while (length <= FILE_CONTENT_MAX && files[slot].content[length] != '\0') {
         ++length;
@@ -1128,6 +1288,11 @@ static int desktop_editor_save(void)
         !files[desktop_editor_file].used ||
         files[desktop_editor_file].is_directory) {
         desktop_editor_status = "Save failed: file is unavailable.";
+        return 0;
+    }
+    if (!file_access_allowed(&files[desktop_editor_file], session_uid,
+                             session_gid, FILE_ACCESS_WRITE)) {
+        desktop_editor_status = "Permission denied: file is not writable.";
         return 0;
     }
     file_entry_copy(&file_entry_backup, &files[desktop_editor_file]);
@@ -1266,82 +1431,14 @@ static void draw_desktop_scene(struct desktop_window windows[2],
     }
 }
 
-static void draw_desktop_scene(struct desktop_window windows[2],
-                               unsigned int focused, int selected_file,
-                               unsigned int browser_scroll,
-                               const struct desktop_window *editor,
-                               int editor_open, int alternate_theme)
-{
-    unsigned int screen_width = boot_framebuffer.width;
-    unsigned int screen_height = boot_framebuffer.height;
-    unsigned int desktop_color = alternate_theme ? 0x302538U : 0x142B3AU;
-    unsigned int bar_color = alternate_theme ? 0x48364DU : 0x263B4DU;
-    display_fill_rect(0U, 0U, screen_width, screen_height, desktop_color);
-    display_fill_rect(0U, 0U, screen_width, 34U, bar_color);
-    display_draw_text(16U, 10U, "TINYOS DESKTOP",
-                      DISPLAY_COLOR_WHITE, bar_color);
-    display_fill_rect(screen_width - 112U, 4U, 104U, 26U, 0x2D7180U);
-    display_draw_text(screen_width - 104U, 10U,
-                      alternate_theme ? "THEME: MINT" : "THEME: BLUE",
-                      DISPLAY_COLOR_WHITE, 0x2D7180U);
-    display_fill_rect(0U, screen_height - 30U, screen_width, 30U,
-                      bar_color);
-    display_draw_text(16U, screen_height - 22U,
-                      "E edit | Ctrl+S save | Ctrl+Q close | Q return",
-                      DISPLAY_COLOR_WHITE, bar_color);
-
-    if (!editor_open) {
-        unsigned int back = 1U - focused;
-        if (windows[back].open) {
-            if (back == 0U) desktop_draw_terminal(&windows[back], 0);
-            else desktop_draw_browser(&windows[back], 0, selected_file,
-                                      browser_scroll);
-        }
-        if (windows[focused].open) {
-            if (focused == 0U) desktop_draw_terminal(&windows[focused], 1);
-            else desktop_draw_browser(&windows[focused], 1, selected_file,
-                                      browser_scroll);
-        }
-    }
-    if (editor_open && editor != 0) {
-        desktop_draw_editor(editor, 1);
-    }
-}
-
-static void draw_desktop_scene(struct desktop_window windows[2],
-                               unsigned int focused, int selected_file,
-                               unsigned int browser_scroll)
-{
-    unsigned int screen_width = boot_framebuffer.width;
-    unsigned int screen_height = boot_framebuffer.height;
-    display_fill_rect(0U, 0U, screen_width, screen_height, 0x142B3AU);
-    display_fill_rect(0U, 0U, screen_width, 34U, 0x263B4DU);
-    display_draw_text(16U, 10U, "TINYOS DESKTOP",
-                      DISPLAY_COLOR_WHITE, 0x263B4DU);
-    display_fill_rect(0U, screen_height - 30U, screen_width, 30U,
-                      0x263B4DU);
-    display_draw_text(16U, screen_height - 22U,
-                      "Terminal + Files | Tab focus | Q return",
-                      DISPLAY_COLOR_WHITE, 0x263B4DU);
-
-    unsigned int back = 1U - focused;
-    if (windows[back].open) {
-        if (back == 0U) desktop_draw_terminal(&windows[back], 0);
-        else desktop_draw_browser(&windows[back], 0, selected_file,
-                                  browser_scroll);
-    }
-    if (windows[focused].open) {
-        if (focused == 0U) desktop_draw_terminal(&windows[focused], 1);
-        else desktop_draw_browser(&windows[focused], 1, selected_file,
-                                  browser_scroll);
-    }
-}
-
 static int desktop_terminal_command_allowed(void)
 {
     return command_is("help") || command_is("about") ||
            command_is("ls") || command_is("pwd") || command_is("df") ||
            command_is("clear") || command_starts_with("cd ") ||
+           command_is("users") || command_is("whoami") ||
+           command_starts_with("stat ") || command_starts_with("chmod ") ||
+           command_starts_with("permcheck ") ||
            command_starts_with("cat ") || command_starts_with("touch ") ||
            command_starts_with("write ") || command_starts_with("mkdir ") ||
            command_starts_with("rmdir ") || command_starts_with("rename ") ||
@@ -1523,7 +1620,10 @@ static void run_desktop_demo(void)
                                 mouse_pointer_y >= window->y + 42U &&
                                 mouse_pointer_y < window->y + 64U &&
                                 mouse_pointer_x < window->x + 72U) {
-                                if (current_directory != FILE_PARENT_ROOT) {
+                                if (current_directory != FILE_PARENT_ROOT &&
+                                    file_access_allowed(
+                                        &files[current_directory], session_uid,
+                                        session_gid, FILE_ACCESS_EXECUTE)) {
                                     current_directory = files[current_directory].parent;
                                     browser_scroll = 0U;
                                 }
@@ -1552,9 +1652,17 @@ static void run_desktop_demo(void)
                                         files[i].parent == current_directory) {
                                         if (seen == ordinal) {
                                             if (files[i].is_directory) {
-                                                current_directory = (unsigned char)i;
-                                                browser_scroll = 0U;
-                                            } else {
+                                                if (file_access_allowed(
+                                                        &files[i], session_uid,
+                                                        session_gid,
+                                                        FILE_ACCESS_EXECUTE)) {
+                                                    current_directory = (unsigned char)i;
+                                                    browser_scroll = 0U;
+                                                }
+                                            } else if (file_access_allowed(
+                                                           &files[i], session_uid,
+                                                           session_gid,
+                                                           FILE_ACCESS_READ)) {
                                                 selected_file = (int)i;
                                             }
                                             break;
@@ -1677,7 +1785,10 @@ static void run_desktop_demo(void)
                 command[command_length] = '\0';
             } else if (focused == 1U && (key == 'b' || key == 'B')) {
                 if (selected_file >= 0) selected_file = -1;
-                else if (current_directory != FILE_PARENT_ROOT) {
+                else if (current_directory != FILE_PARENT_ROOT &&
+                         file_access_allowed(&files[current_directory],
+                                             session_uid, session_gid,
+                                             FILE_ACCESS_EXECUTE)) {
                     current_directory = files[current_directory].parent;
                     browser_scroll = 0U;
                 }
@@ -1722,6 +1833,8 @@ static void initialize_task_model(void)
     for (unsigned int i = 0U; i < MAX_TASKS; ++i) {
         tasks[i].id = i;
         tasks[i].state = TASK_UNUSED;
+        tasks[i].uid = ACCOUNT_UID_ROOT;
+        tasks[i].gid = ACCOUNT_GID_ROOT;
         tasks[i].name[0] = '\0';
         tasks[i].entry = 0;
         tasks[i].context.edi = 0U;
@@ -1791,6 +1904,10 @@ static void show_task_info(void)
     put_string(tasks[current_task_id].name);
     put_string(") ");
     put_string(task_state_name(tasks[current_task_id].state));
+    put_string(" uid=");
+    put_unsigned(tasks[current_task_id].uid);
+    put_string(" gid=");
+    put_unsigned(tasks[current_task_id].gid);
     put_string("\nBootstrap context snapshot: ESP=0x");
     put_hex32(tasks[0].context.esp);
     put_string(" EIP=0x");
@@ -1909,6 +2026,8 @@ static void initialize_task_stack(unsigned int id, void (*entry)(void),
     task->context.eip = (unsigned int)task_bootstrap;
     task->context.eflags = 0x202U;
     task->entry = entry;
+    task->uid = tasks[current_task_id].uid;
+    task->gid = tasks[current_task_id].gid;
     for (unsigned int i = 0U; i <= TASK_NAME_MAX; ++i) {
         task->name[i] = name[i];
         if (name[i] == '\0') {
@@ -1947,6 +2066,8 @@ static void initialize_preempt_stack(unsigned int id, void (*entry)(void),
     *--stack = 0U;                             /* EDI */
     task->interrupt_esp = (unsigned int)stack;
     task->entry = entry;
+    task->uid = tasks[current_task_id].uid;
+    task->gid = tasks[current_task_id].gid;
     for (unsigned int i = 0U; i <= TASK_NAME_MAX; ++i) {
         task->name[i] = name[i];
         if (name[i] == '\0') {
@@ -3453,7 +3574,10 @@ static int filesystem_write_directory(void)
         }
         if (files[slot].used != 1 ||
             (files[slot].is_directory != 0 &&
-             files[slot].is_directory != 1)) {
+             files[slot].is_directory != 1) ||
+            account_by_uid(files[slot].owner_uid) == 0 ||
+            !account_group_exists(files[slot].owner_gid) ||
+            (files[slot].mode & ~FILE_MODE_VALID_MASK) != 0U) {
             return FILESYSTEM_CORRUPT_ERROR;
         }
         if (!file_name_valid(files[slot].name)) {
@@ -3522,6 +3646,12 @@ static int filesystem_write_directory(void)
         sector[offset + 22U] = (unsigned char)(files[slot].first_cluster >> 8);
         sector[offset + 23U] = (unsigned char)(files[slot].cluster_count & 0xFFU);
         sector[offset + 24U] = (unsigned char)(files[slot].cluster_count >> 8);
+        sector[offset + 25U] = (unsigned char)(files[slot].owner_uid & 0xFFU);
+        sector[offset + 26U] = (unsigned char)(files[slot].owner_uid >> 8);
+        sector[offset + 27U] = (unsigned char)(files[slot].owner_gid & 0xFFU);
+        sector[offset + 28U] = (unsigned char)(files[slot].owner_gid >> 8);
+        sector[offset + 29U] = (unsigned char)(files[slot].mode & 0xFFU);
+        sector[offset + 30U] = (unsigned char)(files[slot].mode >> 8);
     }
 
     int result = block_write_sectors(FILESYSTEM_DIRECTORY_LBA, 1U, sector);
@@ -3707,14 +3837,13 @@ static int initialize_file_store(void)
     }
 
     unsigned int version = superblock[8];
-    if ((version != 1U && version != 2U && version != 3U &&
-         version != FILESYSTEM_VERSION) ||
+    if (version < 1U || version > FILESYSTEM_VERSION ||
         superblock[9] != 0U || superblock[10] != 0U || superblock[11] != 0U) {
         file_store_error = FILESYSTEM_FORMAT_ERROR;
         return file_store_error;
     }
 
-    if (version == FILESYSTEM_VERSION) {
+    if (version >= 4U) {
         result = filesystem_load_fat();
         if (result < 0) {
             file_store_error = result;
@@ -3735,6 +3864,9 @@ static int initialize_file_store(void)
         files[i].content[0] = '\0';
         files[i].first_cluster = FILESYSTEM_CLUSTER_FREE;
         files[i].cluster_count = 0U;
+        files[i].owner_uid = ACCOUNT_UID_ROOT;
+        files[i].owner_gid = ACCOUNT_GID_ROOT;
+        files[i].mode = file_default_mode(0);
     }
 
     for (unsigned int slot = 0; slot < MAX_FILES; ++slot) {
@@ -3790,8 +3922,9 @@ static int initialize_file_store(void)
         files[slot].used = 1;
         files[slot].is_directory = entry_type == ENTRY_TYPE_DIRECTORY;
         files[slot].parent = parent;
+        file_set_default_permissions(&files[slot], files[slot].is_directory);
         files[slot].content[0] = '\0';
-        if (version == FILESYSTEM_VERSION) {
+        if (version >= 4U) {
             for (unsigned int i = 0U; i <= FILENAME_MAX_LEN; ++i) {
                 if (name[i] == '\0') {
                     for (unsigned int padding = i + 1U;
@@ -3804,8 +3937,27 @@ static int initialize_file_store(void)
                     break;
                 }
             }
-            for (unsigned int byte = 25U; byte < FILESYSTEM_ENTRY_SIZE; ++byte) {
+            unsigned int reserved_start = version == 4U ? 25U : 31U;
+            for (unsigned int byte = reserved_start;
+                 byte < FILESYSTEM_ENTRY_SIZE; ++byte) {
                 if (directory[offset + byte] != 0U) {
+                    file_store_error = FILESYSTEM_CORRUPT_ERROR;
+                    return file_store_error;
+                }
+            }
+            if (version >= 5U) {
+                files[slot].owner_uid =
+                    (unsigned short)directory[offset + 25U] |
+                    ((unsigned short)directory[offset + 26U] << 8);
+                files[slot].owner_gid =
+                    (unsigned short)directory[offset + 27U] |
+                    ((unsigned short)directory[offset + 28U] << 8);
+                files[slot].mode =
+                    (unsigned short)directory[offset + 29U] |
+                    ((unsigned short)directory[offset + 30U] << 8);
+                if (account_by_uid(files[slot].owner_uid) == 0 ||
+                    !account_group_exists(files[slot].owner_gid) ||
+                    (files[slot].mode & ~FILE_MODE_VALID_MASK) != 0U) {
                     file_store_error = FILESYSTEM_CORRUPT_ERROR;
                     return file_store_error;
                 }
@@ -3865,7 +4017,7 @@ static int initialize_file_store(void)
         unsigned int offset = slot * FILESYSTEM_ENTRY_SIZE;
         unsigned int length = (unsigned int)directory[offset + 16U] |
                               ((unsigned int)directory[offset + 17U] << 8);
-        if (version == FILESYSTEM_VERSION) {
+        if (version >= 4U) {
             result = filesystem_read_data_chain(files[slot].first_cluster,
                                                 files[slot].cluster_count,
                                                 length, files[slot].content);
@@ -3905,7 +4057,7 @@ static int initialize_file_store(void)
     }
 
     current_directory = FILE_PARENT_ROOT;
-    if (version < FILESYSTEM_VERSION) {
+    if (version < 4U) {
         /* The new data area was unused by v1-v3. Verify it before migration,
            preserving unknown disk contents rather than overwriting them. */
         result = filesystem_check_zero_range(FILESYSTEM_FAT_LBA,
@@ -3948,6 +4100,27 @@ static int initialize_file_store(void)
         if (result < 0) {
             file_store_error = result;
             return result;
+        }
+        result = filesystem_write_directory();
+        if (result < 0) {
+            file_store_error = result;
+            return result;
+        }
+        superblock[8] = FILESYSTEM_VERSION;
+        result = block_write_sectors(FILESYSTEM_SUPER_LBA, 1U, superblock);
+        if (result < 0) {
+            file_store_error = result;
+            return result;
+        }
+    } else if (version < FILESYSTEM_VERSION) {
+        /* Version 4 already uses the FAT data area. Add default root-owned
+           permissions without moving file data or reallocating clusters. */
+        for (unsigned int slot = 0U; slot < MAX_FILES; ++slot) {
+            if (files[slot].used) {
+                files[slot].owner_uid = ACCOUNT_UID_ROOT;
+                files[slot].owner_gid = ACCOUNT_GID_ROOT;
+                files[slot].mode = file_default_mode(files[slot].is_directory);
+            }
         }
         result = filesystem_write_directory();
         if (result < 0) {
@@ -4276,6 +4449,12 @@ static unsigned char filesystem_expected_entry_byte(unsigned int slot,
         case 22U: return (unsigned char)(file->first_cluster >> 8);
         case 23U: return (unsigned char)(file->cluster_count & 0xFFU);
         case 24U: return (unsigned char)(file->cluster_count >> 8);
+        case 25U: return (unsigned char)(file->owner_uid & 0xFFU);
+        case 26U: return (unsigned char)(file->owner_uid >> 8);
+        case 27U: return (unsigned char)(file->owner_gid & 0xFFU);
+        case 28U: return (unsigned char)(file->owner_gid >> 8);
+        case 29U: return (unsigned char)(file->mode & 0xFFU);
+        case 30U: return (unsigned char)(file->mode >> 8);
         default: return 0U;
     }
 }
@@ -4335,6 +4514,12 @@ static void filesystem_run_audit(struct filesystem_audit_summary *summary)
             if (!name_terminated || !file_name_valid(files[slot].name)) {
                 filesystem_audit_error(summary,
                                        "a directory entry has an invalid name.");
+            }
+            if (account_by_uid(files[slot].owner_uid) == 0 ||
+                !account_group_exists(files[slot].owner_gid) ||
+                (files[slot].mode & ~FILE_MODE_VALID_MASK) != 0U) {
+                filesystem_audit_error(summary,
+                                       "an entry has invalid ownership or permission bits.");
             }
             if (files[slot].is_directory && lengths[slot] != 0U) {
                 filesystem_audit_error(summary,
@@ -4625,12 +4810,14 @@ static int filesystem_command_needs_audit(void)
 {
     return command_is("ls") || command_is("pwd") || command_is("df") ||
            command_is("fsbounds") ||
-           command_is("install hello") || command_is("run") ||
+           command_starts_with("install ") || command_is("run") ||
            command_starts_with("run ") || command_starts_with("mkdir ") ||
            command_starts_with("cd ") || command_starts_with("rmdir ") ||
            command_starts_with("touch ") || command_starts_with("write ") ||
            command_starts_with("cat ") || command_starts_with("rm ") ||
            command_is("rename") || command_starts_with("rename ") ||
+           command_starts_with("stat ") || command_starts_with("chmod ") ||
+           command_starts_with("permcheck ") ||
            command_is("cp") || command_starts_with("cp ");
 }
 
@@ -4986,6 +5173,8 @@ static int syscall_copy_filename(unsigned int address,
 static int syscall_open_file(unsigned int name_address, unsigned int flags)
 {
     char name[FILENAME_MAX_LEN + 1U];
+    unsigned short uid = current_process_uid();
+    unsigned short gid = current_process_gid();
     unsigned int handle_index = MAX_APP_FILE_HANDLES;
     for (unsigned int i = 0U; i < MAX_APP_FILE_HANDLES; ++i) {
         if (!app_file_handles[i].open) {
@@ -5007,7 +5196,15 @@ static int syscall_open_file(unsigned int name_address, unsigned int flags)
     }
 
     int slot = entry_find(name, current_directory);
+    if (!file_parent_allows(current_directory, process_uid, process_gid,
+                            FILE_ACCESS_EXECUTE)) {
+        return -1;
+    }
     if (slot < 0 && (flags & APP_FILE_CREATE) != 0U) {
+        if (!file_parent_allows(current_directory, uid, gid,
+                                FILE_ACCESS_WRITE | FILE_ACCESS_EXECUTE)) {
+            return -1;
+        }
         slot = file_free_slot();
         if (slot < 0) {
             return -1;
@@ -5024,11 +5221,24 @@ static int syscall_open_file(unsigned int name_address, unsigned int flags)
         files[slot].parent = current_directory;
         files[slot].first_cluster = FILESYSTEM_CLUSTER_FREE;
         files[slot].cluster_count = 0U;
+        files[slot].owner_uid = uid;
+        files[slot].owner_gid = gid;
+        files[slot].mode = file_default_mode(0);
         if (filesystem_save_change((unsigned int)slot, &file_entry_backup) < 0) {
             return -1;
         }
     }
     if (slot < 0 || files[slot].is_directory) {
+        return -1;
+    }
+    if (!file_parent_allows(current_directory, uid, gid,
+                            FILE_ACCESS_EXECUTE) ||
+        ((flags & APP_FILE_READ) != 0U &&
+         !file_access_allowed(&files[slot], uid, gid,
+                              FILE_ACCESS_READ)) ||
+        ((flags & APP_FILE_WRITE) != 0U &&
+         !file_access_allowed(&files[slot], uid, gid,
+                              FILE_ACCESS_WRITE))) {
         return -1;
     }
 
@@ -5044,6 +5254,8 @@ static int syscall_open_file(unsigned int name_address, unsigned int flags)
     app_file_handles[handle_index].slot = (unsigned int)slot;
     app_file_handles[handle_index].offset = 0U;
     app_file_handles[handle_index].flags = flags;
+    app_file_handles[handle_index].uid = uid;
+    app_file_handles[handle_index].gid = gid;
     app_file_handles[handle_index].open = 1;
     return (int)(handle_index + 1U);
 }
@@ -5062,6 +5274,8 @@ static int syscall_read_file(unsigned int descriptor, unsigned int address,
     struct app_file_handle *handle = &app_file_handles[descriptor - 1U];
     unsigned int content_length;
     if (handle->slot >= MAX_FILES ||
+        !file_access_allowed(&files[handle->slot], handle->uid, handle->gid,
+                             FILE_ACCESS_READ) ||
         !filesystem_bounded_content_length(
             files[handle->slot].content, &content_length)) {
         return -1;
@@ -5101,6 +5315,8 @@ static int syscall_write_file(unsigned int descriptor, unsigned int address,
     struct app_file_handle *handle = &app_file_handles[descriptor - 1U];
     unsigned int old_length;
     if (handle->slot >= MAX_FILES ||
+        !file_access_allowed(&files[handle->slot], handle->uid, handle->gid,
+                             FILE_ACCESS_WRITE) ||
         !filesystem_bounded_content_length(
             files[handle->slot].content, &old_length) ||
         handle->offset > FILE_CONTENT_MAX ||
@@ -5691,6 +5907,11 @@ static void run_stored_application(const char *app_name)
     file_name[name_length + 4U] = '\0';
 
     int slot = entry_find(file_name, current_directory);
+    if (!file_parent_allows(current_directory, session_uid, session_gid,
+                            FILE_ACCESS_EXECUTE)) {
+        put_string("Permission denied: cannot search this directory.\n");
+        return;
+    }
     if (slot < 0) {
         put_string("App file not found: ");
         put_string(file_name);
@@ -5701,6 +5922,11 @@ static void run_stored_application(const char *app_name)
         put_string("App path is a directory: ");
         put_string(file_name);
         put_char('\n');
+        return;
+    }
+    if (!file_access_allowed(&files[slot], session_uid, session_gid,
+                             FILE_ACCESS_READ | FILE_ACCESS_EXECUTE)) {
+        put_string("Permission denied: app is not readable and executable.\n");
         return;
     }
 
@@ -5744,6 +5970,14 @@ static void run_stored_application(const char *app_name)
         app_file_handles[i].offset = 0U;
         app_file_handles[i].flags = 0U;
     }
+    unsigned short previous_process_uid = process_uid;
+    unsigned short previous_process_gid = process_gid;
+    process_uid = session_uid;
+    process_gid = session_gid;
+    if (current_task_id < MAX_TASKS) {
+        tasks[current_task_id].uid = process_uid;
+        tasks[current_task_id].gid = process_gid;
+    }
     embedded_app_active = 1;
     active_user_address_space = user_address_space_directory;
     load_page_directory(user_address_space_directory);
@@ -5752,6 +5986,12 @@ static void run_stored_application(const char *app_name)
     load_page_directory(page_directory);
     active_user_address_space = 0;
     embedded_app_active = 0;
+    process_uid = previous_process_uid;
+    process_gid = previous_process_gid;
+    if (current_task_id < MAX_TASKS) {
+        tasks[current_task_id].uid = process_uid;
+        tasks[current_task_id].gid = process_gid;
+    }
     for (unsigned int i = 0U; i < MAX_APP_FILE_HANDLES; ++i) {
         app_file_handles[i].open = 0;
     }
@@ -5828,6 +6068,17 @@ static void install_sample_application(const char *app_name)
     file_name[name_length + 3U] = 'f';
     file_name[name_length + 4U] = '\0';
     int slot = entry_find(file_name, current_directory);
+    if (!file_parent_allows(current_directory, session_uid, session_gid,
+                            FILE_ACCESS_EXECUTE) ||
+        (slot < 0 && !file_parent_allows(current_directory, session_uid,
+                                         session_gid,
+                                         FILE_ACCESS_WRITE |
+                                         FILE_ACCESS_EXECUTE)) ||
+        (slot >= 0 && !file_access_allowed(&files[slot], session_uid,
+                                           session_gid, FILE_ACCESS_WRITE))) {
+        put_string("Permission denied: cannot install into this directory/file.\n");
+        return;
+    }
     if (slot >= 0 && files[slot].is_directory) {
         put_string("Cannot install app: destination is a directory.\n");
         return;
@@ -5848,6 +6099,10 @@ static void install_sample_application(const char *app_name)
     files[slot].parent = current_directory;
     files[slot].first_cluster = FILESYSTEM_CLUSTER_FREE;
     files[slot].cluster_count = 0U;
+    if (!file_entry_backup.used) {
+        file_set_default_permissions(&files[slot], 0);
+    }
+    files[slot].mode |= 0111U;
     int result = filesystem_save_change((unsigned int)slot, &file_entry_backup);
     if (result < 0) {
         put_string("App install failed: ");
@@ -5977,11 +6232,14 @@ static void run_command(void)
     }
 
     if (command_is("help")) {
-        put_string("Commands: help, about, taskinfo, taskdemo, sleepdemo, preemptdemo, meminfo, mmap, pages, paging, vminfo, vmtest, pfdemo, heapinfo, heapcheck, heapdemo, alloc, free [address], uptime, pci, mouseinfo, fbinfo, gfxdemo, uidemo, desktop, diskinfo, fsinfo, disktest, df, fscheck <file>, fsck, fsbounds, clear, echo <text>, ring3demo, syscalldemo, usermemdemo, elfdemo, addrspacedemo, install hello|filedemo, run <app>\n");
+        put_string("Commands: help, about, users, whoami, stat <entry>, permcheck <entry>, chmod <mode> <entry>, taskinfo, taskdemo, sleepdemo, preemptdemo, meminfo, mmap, pages, paging, vminfo, vmtest, pfdemo, heapinfo, heapcheck, heapdemo, alloc, free [address], uptime, pci, mouseinfo, fbinfo, gfxdemo, uidemo, desktop, diskinfo, fsinfo, disktest, df, fscheck <file>, fsck, fsbounds, clear, echo <text>, ring3demo, syscalldemo, usermemdemo, elfdemo, addrspacedemo, install hello|filedemo, run <app>\n");
         put_string("Apps: install hello or install filedemo saves a sample ELF; run <name> loads <name>.elf from the current directory.\n");
         put_string("App file syscalls: open(name, flags), read(handle, buffer, count), write(handle, buffer, count), close(handle). Flags: read=1, write=2, create=4, truncate=8. Each I/O call is limited to 128 bytes.\n");
         put_string("Files: ls, mkdir <name>, cd <name|..|/>, pwd, rmdir <name>, rename <old> <new>\n");
         put_string("       touch <name>, write <name> <text>, cat <name>, rm <name>, cp <source> <destination>, df\n");
+        put_string("       chmod <mode> <entry> changes permissions (root only); mode is octal, e.g. 0640.\n");
+        put_string("       permcheck <entry> shows which owner/group/other permissions the guest account would receive.\n");
+        put_string("       File access uses owner/group/other rwx permissions; new files use 0644, directories 0755.\n");
         put_string("       fscheck <file> validates disk metadata, cluster links, and file data.\n");
         put_string("       fsck checks the full filesystem; fsck repair previews orphan cleanup; fsbounds checks full-disk and invalid-bound handling without disk writes.\n");
         put_string("Files persist on disk; 16 entries, 15-char names, up to 32768 chars per file.\n");
@@ -6026,6 +6284,156 @@ static void run_command(void)
         put_string(" seconds\n");
     } else if (command_is("about")) {
         put_string("TinyOS is a small educational operating system.\n");
+    } else if (command_is("users")) {
+        put_string("Accounts (password login is a later milestone):\n");
+        for (unsigned int i = 0U; i < ACCOUNT_COUNT; ++i) {
+            put_string(user_accounts[i].name);
+            put_string(" uid=");
+            put_unsigned(user_accounts[i].uid);
+            put_string(" gid=");
+            put_unsigned(user_accounts[i].gid);
+            put_string(user_accounts[i].administrator ? " administrator\n" : " standard\n");
+        }
+    } else if (command_is("whoami")) {
+        const struct user_account *account = account_by_uid(session_uid);
+        if (account == 0) {
+            put_string("Current session has an unknown account.\n");
+        } else {
+            put_string(account->name);
+            put_string(" uid=");
+            put_unsigned(session_uid);
+            put_string(" gid=");
+            put_unsigned(session_gid);
+            put_char('\n');
+        }
+    } else if (command_starts_with("stat ")) {
+        const char *name = command_args_after("stat ");
+        if (!file_store_ready) {
+            report_file_store_unavailable();
+        } else if (name == 0 || !file_name_valid(name)) {
+            put_string("Usage: stat <entry-name>\n");
+        } else if (!file_parent_allows(current_directory, session_uid,
+                                       session_gid, FILE_ACCESS_EXECUTE)) {
+            put_string("Permission denied: cannot search this directory.\n");
+        } else {
+            int idx = entry_find(name, current_directory);
+            if (idx < 0) {
+                put_string("Entry not found: ");
+                put_string(name);
+                put_char('\n');
+            } else {
+                put_string(files[idx].is_directory ? "directory " : "file ");
+                put_string(files[idx].name);
+                put_string(" owner uid=");
+                put_unsigned(files[idx].owner_uid);
+                put_string(" gid=");
+                put_unsigned(files[idx].owner_gid);
+                put_string(" mode=");
+                put_file_mode(files[idx].mode);
+                put_char('\n');
+            }
+        }
+    } else if (command_starts_with("permcheck ")) {
+        const char *name = command_args_after("permcheck ");
+        if (!file_store_ready) {
+            report_file_store_unavailable();
+        } else if (name == 0 || !file_name_valid(name)) {
+            put_string("Usage: permcheck <entry-name>\n");
+        } else if (!file_parent_allows(current_directory, session_uid,
+                                       session_gid, FILE_ACCESS_EXECUTE)) {
+            put_string("Permission denied: cannot search this directory.\n");
+        } else {
+            int idx = entry_find(name, current_directory);
+            if (idx < 0) {
+                put_string("Entry not found: ");
+                put_string(name);
+                put_char('\n');
+            } else {
+                put_string("guest uid=");
+                put_unsigned(ACCOUNT_UID_GUEST);
+                put_string(" access to ");
+                put_string(name);
+                put_string(": ");
+                put_file_mode(files[idx].mode);
+                put_string("; read=");
+                put_string(file_access_allowed(&files[idx], ACCOUNT_UID_GUEST,
+                                               ACCOUNT_GID_GUEST,
+                                               FILE_ACCESS_READ) ? "yes" : "no");
+                put_string(" write=");
+                put_string(file_access_allowed(&files[idx], ACCOUNT_UID_GUEST,
+                                               ACCOUNT_GID_GUEST,
+                                               FILE_ACCESS_WRITE) ? "yes" : "no");
+                put_string(" execute=");
+                put_string(file_access_allowed(&files[idx], ACCOUNT_UID_GUEST,
+                                               ACCOUNT_GID_GUEST,
+                                               FILE_ACCESS_EXECUTE) ? "yes\n" : "no\n");
+            }
+        }
+    } else if (command_starts_with("chmod ")) {
+        const char *args = command_args_after("chmod ");
+        char mode_text[5];
+        char name[FILENAME_MAX_LEN + 1U];
+        unsigned int mode_length = 0U;
+        unsigned int name_length = 0U;
+        unsigned short mode_value;
+        if (session_uid != ACCOUNT_UID_ROOT) {
+            put_string("Permission denied: chmod requires root.\n");
+        } else if (!file_store_ready) {
+            report_file_store_unavailable();
+        } else if (args == 0) {
+            put_string("Usage: chmod <octal-mode> <entry-name>\n");
+        } else {
+            while (args[mode_length] != '\0' && args[mode_length] != ' ') {
+                ++mode_length;
+            }
+            const char *name_start = args + mode_length;
+            while (*name_start == ' ') ++name_start;
+            while (name_start[name_length] != '\0' &&
+                   name_start[name_length] != ' ') ++name_length;
+            const char *extra = name_start + name_length;
+            while (*extra == ' ') ++extra;
+            if (mode_length == 0U || mode_length > 4U ||
+                name_length == 0U || name_length > FILENAME_MAX_LEN ||
+                *extra != '\0') {
+                put_string("Usage: chmod <octal-mode> <entry-name>\n");
+            } else {
+                for (unsigned int i = 0U; i < mode_length; ++i) {
+                    mode_text[i] = args[i];
+                }
+                mode_text[mode_length] = '\0';
+                for (unsigned int i = 0U; i < name_length; ++i) {
+                    name[i] = name_start[i];
+                }
+                name[name_length] = '\0';
+                if (!file_parse_octal_mode(mode_text, &mode_value) ||
+                    !file_name_valid(name)) {
+                    put_string("Invalid mode or entry name. Use octal 0000-0777.\n");
+                } else {
+                    int idx = entry_find(name, current_directory);
+                    if (idx < 0) {
+                        put_string("Entry not found: ");
+                        put_string(name);
+                        put_char('\n');
+                    } else {
+                        file_entry_copy(&file_entry_backup, &files[idx]);
+                        files[idx].mode = mode_value;
+                        int result = filesystem_save_metadata_change(
+                            (unsigned int)idx, &file_entry_backup);
+                        if (result < 0) {
+                            put_string("chmod failed: ");
+                            put_string(file_store_error_message(result));
+                            put_char('\n');
+                        } else {
+                            put_string("Permissions updated: ");
+                            put_string(name);
+                            put_string(" ");
+                            put_file_mode(mode_value);
+                            put_char('\n');
+                        }
+                    }
+                }
+            }
+        }
     } else if (command_is("pci")) {
         show_pci_devices();
     } else if (command_is("mouseinfo")) {
@@ -6080,12 +6488,18 @@ static void run_command(void)
             put_string("Usage: fscheck <file>\n");
         } else if (!file_name_valid(name)) {
             put_string("Invalid name (max 15 chars, no spaces).\n");
+        } else if (!file_parent_allows(current_directory, session_uid,
+                                       session_gid, FILE_ACCESS_EXECUTE)) {
+            put_string("Permission denied: cannot search this directory.\n");
         } else {
             int idx = entry_find(name, current_directory);
             if (idx < 0) {
                 put_string("File not found: ");
                 put_string(name);
                 put_char('\n');
+            } else if (!file_access_allowed(&files[idx], session_uid,
+                                           session_gid, FILE_ACCESS_READ)) {
+                put_string("Permission denied: file is not readable.\n");
             } else {
                 inspect_file_chain((unsigned int)idx);
             }
@@ -6136,12 +6550,19 @@ static void run_command(void)
     } else if (command_is("pwd")) {
         if (!file_store_ready) {
             report_file_store_unavailable();
+        } else if (!file_parent_allows(current_directory, session_uid,
+                                       session_gid, FILE_ACCESS_EXECUTE)) {
+            put_string("Permission denied: cannot search this path.\n");
         } else {
             show_current_path();
         }
     } else if (command_is("ls")) {
         if (!file_store_ready) {
             report_file_store_unavailable();
+        } else if (!file_parent_allows(current_directory, session_uid,
+                                       session_gid,
+                                       FILE_ACCESS_READ | FILE_ACCESS_EXECUTE)) {
+            put_string("Permission denied: cannot list this directory.\n");
         } else {
             unsigned int count = entries_in_directory(current_directory);
             if (count == 0U) {
@@ -6153,6 +6574,10 @@ static void run_command(void)
                     if (files[i].is_directory) {
                         put_char('/');
                     }
+                    put_string("  ");
+                    put_file_mode(files[i].mode);
+                    put_string("  uid=");
+                    put_unsigned(files[i].owner_uid);
                     put_char('\n');
                 }
             }
@@ -6218,6 +6643,13 @@ static void run_command(void)
                             put_string(new_name);
                             put_char('\n');
                         } else {
+                        if (!file_parent_allows(current_directory, session_uid,
+                                                session_gid,
+                                                FILE_ACCESS_WRITE |
+                                                FILE_ACCESS_EXECUTE)) {
+                            put_string("Permission denied: cannot rename entries here.\n");
+                            goto rename_done;
+                        }
                             file_entry_copy(&file_entry_backup, &files[idx]);
                             copy_string(files[idx].name, FILENAME_MAX_LEN,
                                         new_name);
@@ -6238,6 +6670,7 @@ static void run_command(void)
                     }
                 }
             }
+rename_done:;
         }
     } else if (command_is("cp") || command_starts_with("cp ")) {
         if (!file_store_ready) {
@@ -6295,6 +6728,15 @@ static void run_command(void)
                             put_string("Cannot copy a directory: ");
                             put_string(source_name);
                             put_char('\n');
+                        } else if (!file_access_allowed(&files[source_idx],
+                                                       session_uid, session_gid,
+                                                       FILE_ACCESS_READ)) {
+                            put_string("Permission denied: source is not readable.\n");
+                        } else if (!file_parent_allows(current_directory,
+                                                       session_uid, session_gid,
+                                                       FILE_ACCESS_WRITE |
+                                                       FILE_ACCESS_EXECUTE)) {
+                            put_string("Permission denied: cannot create entries here.\n");
                         } else if (entry_find(destination_name,
                                               current_directory) >= 0) {
                             put_string("Name already exists: ");
@@ -6317,6 +6759,7 @@ static void run_command(void)
                                 files[slot].first_cluster =
                                     FILESYSTEM_CLUSTER_FREE;
                                 files[slot].cluster_count = 0U;
+                                file_set_default_permissions(&files[slot], 0);
                                 int result = filesystem_save_change(
                                     (unsigned int)slot, &file_entry_backup);
                                 if (result < 0) {
@@ -6348,6 +6791,11 @@ static void run_command(void)
                 put_string("Usage: mkdir <name>\n");
             } else if (!file_name_valid(name)) {
                 put_string("Invalid name (max 15 chars; no spaces or slashes).\n");
+            } else if (!file_parent_allows(current_directory, session_uid,
+                                           session_gid,
+                                           FILE_ACCESS_WRITE |
+                                           FILE_ACCESS_EXECUTE)) {
+                put_string("Permission denied: cannot create entries here.\n");
             } else if (entry_find(name, current_directory) >= 0) {
                 put_string("Name already exists: ");
                 put_string(name);
@@ -6365,6 +6813,7 @@ static void run_command(void)
                     files[slot].parent = current_directory;
                     files[slot].first_cluster = FILESYSTEM_CLUSTER_FREE;
                     files[slot].cluster_count = 0U;
+                    file_set_default_permissions(&files[slot], 1);
                     int result = filesystem_save_change((unsigned int)slot,
                                                         &file_entry_backup);
                     if (result < 0) {
@@ -6390,6 +6839,9 @@ static void run_command(void)
             report_file_store_unavailable();
         } else if (current_directory == FILE_PARENT_ROOT) {
             put_string("Already at root.\n");
+        } else if (!file_parent_allows(current_directory, session_uid,
+                                       session_gid, FILE_ACCESS_EXECUTE)) {
+            put_string("Permission denied: cannot search this path.\n");
         } else {
             current_directory = files[current_directory].parent;
         }
@@ -6400,6 +6852,10 @@ static void run_command(void)
             const char *name = command_args_after("cd ");
             if (name == 0) {
                 put_string("Usage: cd <directory|..|/>\n");
+            } else if (!file_parent_allows(current_directory, session_uid,
+                                           session_gid,
+                                           FILE_ACCESS_EXECUTE)) {
+                put_string("Permission denied: cannot search this directory.\n");
             } else if (!file_name_valid(name)) {
                 put_string("Invalid directory name.\n");
             } else {
@@ -6412,6 +6868,10 @@ static void run_command(void)
                     put_string("Not a directory: ");
                     put_string(name);
                     put_char('\n');
+                } else if (!file_access_allowed(&files[idx], session_uid,
+                                               session_gid,
+                                               FILE_ACCESS_EXECUTE)) {
+                    put_string("Permission denied: cannot enter directory.\n");
                 } else {
                     current_directory = (unsigned char)idx;
                 }
@@ -6440,6 +6900,11 @@ static void run_command(void)
                     put_string("Directory is not empty: ");
                     put_string(name);
                     put_char('\n');
+                } else if (!file_parent_allows(current_directory, session_uid,
+                                               session_gid,
+                                               FILE_ACCESS_WRITE |
+                                               FILE_ACCESS_EXECUTE)) {
+                    put_string("Permission denied: cannot remove entries here.\n");
                 } else {
                     file_entry_copy(&file_entry_backup, &files[idx]);
                     files[idx].used = 0;
@@ -6472,6 +6937,11 @@ static void run_command(void)
                 put_string("Usage: touch <name>\n");
             } else if (!file_name_valid(name)) {
                 put_string("Invalid name (max 15 chars, no spaces).\n");
+            } else if (!file_parent_allows(current_directory, session_uid,
+                                           session_gid,
+                                           FILE_ACCESS_WRITE |
+                                           FILE_ACCESS_EXECUTE)) {
+                put_string("Permission denied: cannot create entries here.\n");
             } else if (entry_find(name, current_directory) >= 0) {
                 put_string("Name already exists: ");
                 put_string(name);
@@ -6489,6 +6959,7 @@ static void run_command(void)
                     files[slot].parent = current_directory;
                     files[slot].first_cluster = FILESYSTEM_CLUSTER_FREE;
                     files[slot].cluster_count = 0U;
+                    file_set_default_permissions(&files[slot], 0);
                     int result = filesystem_save_change((unsigned int)slot,
                                                         &file_entry_backup);
                     if (result < 0) {
@@ -6539,11 +7010,26 @@ static void run_command(void)
                                 put_unsigned(FILE_CONTENT_MAX);
                                 put_string(" chars).\n");
                             } else {
+                                if (!file_parent_allows(current_directory,
+                                                        session_uid, session_gid,
+                                                        FILE_ACCESS_WRITE |
+                                                        FILE_ACCESS_EXECUTE)) {
+                                    put_string("Permission denied: cannot write entries here.\n");
+                                    goto write_done;
+                                }
                                 int idx = entry_find(name_buf, current_directory);
                                 if (idx >= 0 && files[idx].is_directory) {
                                     put_string("Name is a directory: ");
                                     put_string(name_buf);
                                     put_char('\n');
+                                    idx = -2;
+                                }
+                                if (idx >= 0 &&
+                                    !file_access_allowed(&files[idx],
+                                                         session_uid,
+                                                         session_gid,
+                                                         FILE_ACCESS_WRITE)) {
+                                    put_string("Permission denied: file is not writable.\n");
                                     idx = -2;
                                 }
                                 if (idx == -1) {
@@ -6563,6 +7049,9 @@ static void run_command(void)
                                     files[idx].parent = current_directory;
                                     files[idx].first_cluster = FILESYSTEM_CLUSTER_FREE;
                                     files[idx].cluster_count = 0U;
+                                    if (!file_entry_backup.used) {
+                                        file_set_default_permissions(&files[idx], 0);
+                                    }
                                     int result = filesystem_save_change(
                                         (unsigned int)idx, &file_entry_backup);
                                     if (result < 0) {
@@ -6577,6 +7066,7 @@ static void run_command(void)
                                         put_char('\n');
                                     }
                                 }
+write_done:;
                             }
                         }
                     }
@@ -6601,6 +7091,11 @@ static void run_command(void)
                 put_string("Is a directory: ");
                 put_string(name);
                 put_char('\n');
+            } else if (!file_parent_allows(current_directory, session_uid,
+                                           session_gid, FILE_ACCESS_EXECUTE) ||
+                       !file_access_allowed(&files[idx], session_uid,
+                                            session_gid, FILE_ACCESS_READ)) {
+                put_string("Permission denied: file is not readable.\n");
             } else {
                 put_string(files[idx].content);
                 put_char('\n');
@@ -6620,6 +7115,11 @@ static void run_command(void)
                 put_string("File not found: ");
                 put_string(name);
                 put_char('\n');
+            } else if (!file_parent_allows(current_directory, session_uid,
+                                           session_gid,
+                                           FILE_ACCESS_WRITE |
+                                           FILE_ACCESS_EXECUTE)) {
+                put_string("Permission denied: cannot remove entries here.\n");
             } else {
                 if (files[idx].is_directory) {
                     put_string("Use rmdir for directories: ");
