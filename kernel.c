@@ -7,6 +7,7 @@
 #include "rtl8139.h"
 #include "net.h"
 #include "power.h"
+#include "audio.h"
 #include "display.h"
 #include "keyboard.h"
 #include "timer.h"
@@ -1321,6 +1322,24 @@ static void request_reboot(void)
     for (;;) __asm__ volatile ("cli; hlt");
 }
 
+static void show_audio_info(void)
+{
+    put_string("Audio output: PC speaker\n");
+    put_string("Tone source: PIT channel 2, speaker gate port 0x61\n");
+    put_string("Supported tone range: 37-20000 Hz\n");
+}
+
+static void run_audio_demo(void)
+{
+    put_string("Playing ascending and descending PC speaker tones ...\n");
+    if (audio_play_demo()) {
+        put_string("Audio demo completed; speaker output is off.\n");
+    } else {
+        put_string("Audio demo unavailable or tone setup failed.\n");
+        audio_stop();
+    }
+}
+
 static void show_mouse_info(void)
 {
     struct mouse_state state;
@@ -2109,7 +2128,8 @@ static int desktop_terminal_command_allowed(void)
            command_is("netinfo") || command_is("dhcp") ||
            command_is("netdemo") ||
            command_is("powerinfo") || command_is("shutdown") ||
-           command_is("reboot") ||
+           command_is("reboot") || command_is("audioinfo") ||
+           command_is("sounddemo") ||
            command_starts_with("dns ") ||
            command_is("arp") || command_starts_with("ping ") ||
            command_starts_with("stat ") || command_starts_with("chmod ") ||
@@ -7195,7 +7215,7 @@ static void run_command(void)
     }
 
     if (command_is("help")) {
-        put_string("Commands: help, about, users, whoami, passwd [root|guest], login, logout, lock, shutdown, reboot, powerinfo, stat <entry>, permcheck <entry>, chmod <mode> <entry>, chown <root|guest> <entry>, taskinfo, taskdemo, sleepdemo, preemptdemo, meminfo, mmap, pages, paging, vminfo, vmtest, pfdemo, heapinfo, heapcheck, heapdemo, alloc, free [address], uptime, pci, netinfo, dhcp, arp, dns <name>, ping <IPv4|name>, netdemo, mouseinfo, fbinfo, gfxdemo, uidemo, desktop, diskinfo, fsinfo, disktest, df, fscheck <file>, fsck, fsbounds, clear, echo <text>, ring3demo, syscalldemo, usermemdemo, elfdemo, addrspacedemo, install hello|filedemo, run <app>\n");
+        put_string("Commands: help, about, users, whoami, passwd [root|guest], login, logout, lock, shutdown, reboot, powerinfo, audioinfo, sounddemo, stat <entry>, permcheck <entry>, chmod <mode> <entry>, chown <root|guest> <entry>, taskinfo, taskdemo, sleepdemo, preemptdemo, meminfo, mmap, pages, paging, vminfo, vmtest, pfdemo, heapinfo, heapcheck, heapdemo, alloc, free [address], uptime, pci, netinfo, dhcp, arp, dns <name>, ping <IPv4|name>, netdemo, mouseinfo, fbinfo, gfxdemo, uidemo, desktop, diskinfo, fsinfo, disktest, df, fscheck <file>, fsck, fsbounds, clear, echo <text>, ring3demo, syscalldemo, usermemdemo, elfdemo, addrspacedemo, install hello|filedemo, run <app>\n");
         put_string("Apps: install hello or install filedemo saves a sample ELF; run <name> loads <name>.elf from the current directory.\n");
         put_string("App file syscalls: open(name, flags), read(handle, buffer, count), write(handle, buffer, count), close(handle). Flags: read=1, write=2, create=4, truncate=8. Each I/O call is limited to 128 bytes.\n");
         put_string("Files: ls, mkdir <name>, cd <name|..|/>, pwd, rmdir <name>, rename <old> <new>\n");
@@ -7256,6 +7276,10 @@ static void run_command(void)
         request_shutdown();
     } else if (command_is("reboot")) {
         request_reboot();
+    } else if (command_is("audioinfo")) {
+        show_audio_info();
+    } else if (command_is("sounddemo")) {
+        run_audio_demo();
     } else if (command_is("passwd")) {
         auth_begin_password_change(0);
     } else if (command_starts_with("passwd ")) {
@@ -8325,6 +8349,7 @@ void kernel_main(unsigned int boot_magic, unsigned int info_address)
     int mouse_result = mouse_initialize();
     initialize_paging();
     power_initialize(read_physical_bytes);
+    audio_initialize();
     (void)rtl8139_initialize();
     initialize_task_model();
     (void)heap_initialize();
