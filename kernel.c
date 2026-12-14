@@ -1340,6 +1340,65 @@ static void run_audio_demo(void)
     }
 }
 
+static void cpuid_query(unsigned int leaf, unsigned int *eax,
+                        unsigned int *ebx, unsigned int *ecx,
+                        unsigned int *edx)
+{
+    __asm__ volatile ("cpuid"
+                      : "=a"(*eax), "=b"(*ebx), "=c"(*ecx), "=d"(*edx)
+                      : "a"(leaf), "c"(0U));
+}
+
+static void print_cpuid_vendor_word(unsigned int value)
+{
+    unsigned int index;
+    for (index = 0U; index < 4U; ++index) {
+        put_char((char)(value & 0xFFU));
+        value >>= 8;
+    }
+}
+
+static void show_smp_info(void)
+{
+    unsigned int eax;
+    unsigned int ebx;
+    unsigned int ecx;
+    unsigned int edx;
+    unsigned int max_leaf;
+    unsigned int vendor_ebx;
+    unsigned int vendor_edx;
+    unsigned int vendor_ecx;
+
+    cpuid_query(0U, &max_leaf, &vendor_ebx, &vendor_ecx, &vendor_edx);
+    put_string("CPU vendor: ");
+    print_cpuid_vendor_word(vendor_ebx);
+    print_cpuid_vendor_word(vendor_edx);
+    print_cpuid_vendor_word(vendor_ecx);
+    put_char('\n');
+
+    if (max_leaf < 1U) {
+        put_string("CPUID topology: unavailable\n");
+        put_string("SMP status: disabled; boot CPU only\n");
+        return;
+    }
+
+    cpuid_query(1U, &eax, &ebx, &ecx, &edx);
+    put_string("Local APIC feature: ");
+    put_string((edx & (1U << 9)) != 0U ? "present\n" : "not reported\n");
+    put_string("Logical CPUs per package (CPUID): ");
+    if (((ebx >> 16) & 0xFFU) == 0U) {
+        put_string("not reported\n");
+        put_string("At least one CPU is online: the bootstrap processor\n");
+    } else {
+        put_unsigned((ebx >> 16) & 0xFFU);
+        put_char('\n');
+    }
+    put_string("Bootstrap processor APIC ID: ");
+    put_unsigned((ebx >> 24) & 0xFFU);
+    put_string("\nSMP status: disabled; only the bootstrap processor is started\n");
+    put_string("SMP prerequisites: kernel locks, interrupt routing, per-CPU state\n");
+}
+
 static void show_mouse_info(void)
 {
     struct mouse_state state;
@@ -2129,7 +2188,7 @@ static int desktop_terminal_command_allowed(void)
            command_is("netdemo") ||
            command_is("powerinfo") || command_is("shutdown") ||
            command_is("reboot") || command_is("audioinfo") ||
-           command_is("sounddemo") ||
+           command_is("sounddemo") || command_is("smpinfo") ||
            command_starts_with("dns ") ||
            command_is("arp") || command_starts_with("ping ") ||
            command_starts_with("stat ") || command_starts_with("chmod ") ||
@@ -7215,7 +7274,7 @@ static void run_command(void)
     }
 
     if (command_is("help")) {
-        put_string("Commands: help, about, users, whoami, passwd [root|guest], login, logout, lock, shutdown, reboot, powerinfo, audioinfo, sounddemo, stat <entry>, permcheck <entry>, chmod <mode> <entry>, chown <root|guest> <entry>, taskinfo, taskdemo, sleepdemo, preemptdemo, meminfo, mmap, pages, paging, vminfo, vmtest, pfdemo, heapinfo, heapcheck, heapdemo, alloc, free [address], uptime, pci, netinfo, dhcp, arp, dns <name>, ping <IPv4|name>, netdemo, mouseinfo, fbinfo, gfxdemo, uidemo, desktop, diskinfo, fsinfo, disktest, df, fscheck <file>, fsck, fsbounds, clear, echo <text>, ring3demo, syscalldemo, usermemdemo, elfdemo, addrspacedemo, install hello|filedemo, run <app>\n");
+        put_string("Commands: help, about, users, whoami, passwd [root|guest], login, logout, lock, shutdown, reboot, powerinfo, audioinfo, sounddemo, smpinfo, stat <entry>, permcheck <entry>, chmod <mode> <entry>, chown <root|guest> <entry>, taskinfo, taskdemo, sleepdemo, preemptdemo, meminfo, mmap, pages, paging, vminfo, vmtest, pfdemo, heapinfo, heapcheck, heapdemo, alloc, free [address], uptime, pci, netinfo, dhcp, arp, dns <name>, ping <IPv4|name>, netdemo, mouseinfo, fbinfo, gfxdemo, uidemo, desktop, diskinfo, fsinfo, disktest, df, fscheck <file>, fsck, fsbounds, clear, echo <text>, ring3demo, syscalldemo, usermemdemo, elfdemo, addrspacedemo, install hello|filedemo, run <app>\n");
         put_string("Apps: install hello or install filedemo saves a sample ELF; run <name> loads <name>.elf from the current directory.\n");
         put_string("App file syscalls: open(name, flags), read(handle, buffer, count), write(handle, buffer, count), close(handle). Flags: read=1, write=2, create=4, truncate=8. Each I/O call is limited to 128 bytes.\n");
         put_string("Files: ls, mkdir <name>, cd <name|..|/>, pwd, rmdir <name>, rename <old> <new>\n");
@@ -7280,6 +7339,8 @@ static void run_command(void)
         show_audio_info();
     } else if (command_is("sounddemo")) {
         run_audio_demo();
+    } else if (command_is("smpinfo")) {
+        show_smp_info();
     } else if (command_is("passwd")) {
         auth_begin_password_change(0);
     } else if (command_starts_with("passwd ")) {
