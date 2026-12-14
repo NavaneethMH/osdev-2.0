@@ -1192,9 +1192,16 @@ static void show_arp_gateway(void)
 static void show_ping(const char *destination)
 {
     unsigned int elapsed = 0U;
+    struct network_config config;
+    network_get_config(&config);
     put_string("PING ");
     put_string(destination);
-    put_string(" from 10.0.2.15 ...\n");
+    put_string(" from ");
+    for (unsigned int i = 0U; i < sizeof(config.address); ++i) {
+        if (i != 0U) put_char('.');
+        put_unsigned(config.address[i]);
+    }
+    put_string(" ...\n");
     int result = network_ping(destination, &elapsed);
     if (result > 0) {
         put_string("Reply from ");
@@ -1206,6 +1213,52 @@ static void show_ping(const char *destination)
         put_string("Request timed out.\n");
     } else {
         put_string("Invalid IPv4 address, DNS failure, or network adapter unavailable.\n");
+    }
+}
+
+static void show_network_demo(void)
+{
+    struct network_config config;
+    unsigned char dns_address[4];
+    unsigned int elapsed = 0U;
+    put_string("Stage 10 network demo\n");
+
+    int dhcp_result = network_dhcp();
+    put_string(dhcp_result ? "DHCP: lease acquired\n"
+                           : "DHCP: unavailable; using current settings\n");
+    network_get_config(&config);
+    put_string("IPv4: ");
+    for (unsigned int i = 0U; i < sizeof(config.address); ++i) {
+        if (i != 0U) put_char('.');
+        put_unsigned(config.address[i]);
+    }
+    put_char('\n');
+
+    int dns_result = network_dns_lookup("example.com", dns_address);
+    if (dns_result == 1) {
+        put_string("DNS: example.com is ");
+        for (unsigned int i = 0U; i < sizeof(dns_address); ++i) {
+            if (i != 0U) put_char('.');
+            put_unsigned(dns_address[i]);
+        }
+        put_char('\n');
+    } else {
+        put_string("DNS: lookup failed\n");
+    }
+
+    int ping_result = network_ping("10.0.2.2", &elapsed);
+    if (ping_result > 0) {
+        put_string("Gateway ping: reply in ");
+        put_unsigned(elapsed);
+        put_string(" ticks\n");
+    } else {
+        put_string("Gateway ping: failed or timed out\n");
+    }
+
+    if (dhcp_result && dns_result == 1 && ping_result > 0) {
+        put_string("Network demo passed.\n");
+    } else {
+        put_string("Network demo incomplete; see the step results above.\n");
     }
 }
 
@@ -1995,6 +2048,7 @@ static int desktop_terminal_command_allowed(void)
            command_is("clear") || command_starts_with("cd ") ||
            command_is("users") || command_is("whoami") ||
            command_is("netinfo") || command_is("dhcp") ||
+           command_is("netdemo") ||
            command_starts_with("dns ") ||
            command_is("arp") || command_starts_with("ping ") ||
            command_starts_with("stat ") || command_starts_with("chmod ") ||
@@ -7042,7 +7096,7 @@ static void run_command(void)
     }
 
     if (command_is("help")) {
-        put_string("Commands: help, about, users, whoami, passwd [root|guest], login, logout, lock, stat <entry>, permcheck <entry>, chmod <mode> <entry>, chown <root|guest> <entry>, taskinfo, taskdemo, sleepdemo, preemptdemo, meminfo, mmap, pages, paging, vminfo, vmtest, pfdemo, heapinfo, heapcheck, heapdemo, alloc, free [address], uptime, pci, netinfo, dhcp, arp, dns <name>, ping <IPv4|name>, mouseinfo, fbinfo, gfxdemo, uidemo, desktop, diskinfo, fsinfo, disktest, df, fscheck <file>, fsck, fsbounds, clear, echo <text>, ring3demo, syscalldemo, usermemdemo, elfdemo, addrspacedemo, install hello|filedemo, run <app>\n");
+        put_string("Commands: help, about, users, whoami, passwd [root|guest], login, logout, lock, stat <entry>, permcheck <entry>, chmod <mode> <entry>, chown <root|guest> <entry>, taskinfo, taskdemo, sleepdemo, preemptdemo, meminfo, mmap, pages, paging, vminfo, vmtest, pfdemo, heapinfo, heapcheck, heapdemo, alloc, free [address], uptime, pci, netinfo, dhcp, arp, dns <name>, ping <IPv4|name>, netdemo, mouseinfo, fbinfo, gfxdemo, uidemo, desktop, diskinfo, fsinfo, disktest, df, fscheck <file>, fsck, fsbounds, clear, echo <text>, ring3demo, syscalldemo, usermemdemo, elfdemo, addrspacedemo, install hello|filedemo, run <app>\n");
         put_string("Apps: install hello or install filedemo saves a sample ELF; run <name> loads <name>.elf from the current directory.\n");
         put_string("App file syscalls: open(name, flags), read(handle, buffer, count), write(handle, buffer, count), close(handle). Flags: read=1, write=2, create=4, truncate=8. Each I/O call is limited to 128 bytes.\n");
         put_string("Files: ls, mkdir <name>, cd <name|..|/>, pwd, rmdir <name>, rename <old> <new>\n");
@@ -7338,6 +7392,8 @@ static void run_command(void)
         show_pci_devices();
     } else if (command_is("netinfo")) {
         show_network_info();
+    } else if (command_is("netdemo")) {
+        show_network_demo();
     } else if (command_is("dhcp")) {
         show_dhcp();
     } else if (command_is("arp")) {
