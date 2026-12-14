@@ -1,4 +1,5 @@
 #include "heap.h"
+#include <stdint.h>
 
 #define KERNEL_HEAP_BYTES (64U * 1024U)
 #define HEAP_ALIGNMENT 16U
@@ -24,7 +25,7 @@ static int heap_corrupt = 0;
 static unsigned int heap_allocation_count = 0U;
 #ifdef HEAP_DEBUG
 struct heap_debug_record {
-    unsigned int address;
+    uintptr_t address;
     unsigned int active;
 };
 static struct heap_debug_record heap_debug_records[HEAP_DEBUG_MAX_ALLOCATIONS];
@@ -39,7 +40,7 @@ enum {
 
 static int heap_debug_register(void *pointer)
 {
-    unsigned int address = (unsigned int)pointer;
+    uintptr_t address = (uintptr_t)pointer;
     unsigned int reusable = HEAP_DEBUG_MAX_ALLOCATIONS;
     for (unsigned int i = 0U; i < HEAP_DEBUG_MAX_ALLOCATIONS; ++i) {
         if (heap_debug_records[i].address == address) {
@@ -72,7 +73,7 @@ static int heap_debug_register(void *pointer)
 
 static int heap_debug_release(void *pointer)
 {
-    unsigned int address = (unsigned int)pointer;
+    uintptr_t address = (uintptr_t)pointer;
     for (unsigned int i = 0U; i < HEAP_DEBUG_MAX_ALLOCATIONS; ++i) {
         if (heap_debug_records[i].address == address) {
             if (heap_debug_records[i].active) {
@@ -104,8 +105,8 @@ static int heap_debug_validate(unsigned int used_blocks)
             continue;
         }
         ++active;
-        unsigned int address = heap_debug_records[i].address;
-        unsigned int start = (unsigned int)&heap_area[0];
+        uintptr_t address = heap_debug_records[i].address;
+        uintptr_t start = (uintptr_t)&heap_area[0];
         if (address < start + HEAP_HEADER_BYTES ||
             address >= start + KERNEL_HEAP_BYTES) {
             return 0;
@@ -268,8 +269,8 @@ int kfree(void *pointer)
         return 0;
     }
 
-    unsigned int address = (unsigned int)pointer;
-    unsigned int start = (unsigned int)&heap_area[0];
+    uintptr_t address = (uintptr_t)pointer;
+    uintptr_t start = (uintptr_t)&heap_area[0];
     if (address < start + HEAP_HEADER_BYTES ||
         address >= start + KERNEL_HEAP_BYTES ||
         ((address - start) & (HEAP_ALIGNMENT - 1U)) != 0U) {
@@ -279,7 +280,7 @@ int kfree(void *pointer)
         return 0;
     }
 
-    unsigned int target_offset = address - start - HEAP_HEADER_BYTES;
+    unsigned int target_offset = (unsigned int)(address - start - HEAP_HEADER_BYTES);
     unsigned int offset = 0U;
     while (offset < KERNEL_HEAP_BYTES) {
         struct heap_block *block = block_at(offset);
@@ -371,4 +372,3 @@ int heap_get_stats(struct kernel_heap_stats *stats)
     }
     return 1;
 }
-

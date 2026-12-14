@@ -7,6 +7,8 @@ RECOVERY_DISK_IMAGE := disk/tinyos-recovery.img
 DISK_SIZE_MB := 16
 QEMU_NETWORK := -netdev user,id=net0 -device rtl8139,netdev=net0
 QEMU_AUDIO ?= -audiodev pa,id=tinyos-speaker -machine pcspk-audiodev=tinyos-speaker
+HOST_CC ?= cc
+HOST_CFLAGS ?= -std=c11 -Wall -Wextra -Werror -O2 -no-pie
 
 CC := gcc
 AS := nasm
@@ -19,9 +21,29 @@ ifeq ($(DEBUG),1)
 CFLAGS += -DHEAP_DEBUG
 endif
 
-.PHONY: all iso run serial-run compat-run no-net-run debug debug-run recovery-run clean disk-image
+.PHONY: all iso test check run serial-run compat-run no-net-run debug debug-run recovery-run clean disk-image
 
 all: iso
+
+$(BUILD_DIR)/tests:
+	mkdir -p $@
+
+$(BUILD_DIR)/tests/elf-test: tests/elf_test.c elf.c elf.h | $(BUILD_DIR)/tests
+	$(HOST_CC) $(HOST_CFLAGS) tests/elf_test.c elf.c -o $@
+
+$(BUILD_DIR)/tests/heap-test: tests/heap_test.c heap.c heap.h | $(BUILD_DIR)/tests
+	$(HOST_CC) $(HOST_CFLAGS) tests/heap_test.c heap.c -o $@
+
+$(BUILD_DIR)/tests/heap-debug-test: tests/heap_test.c heap.c heap.h | $(BUILD_DIR)/tests
+	$(HOST_CC) $(HOST_CFLAGS) -DHEAP_DEBUG tests/heap_test.c heap.c -o $@
+
+test: $(BUILD_DIR)/tests/elf-test $(BUILD_DIR)/tests/heap-test $(BUILD_DIR)/tests/heap-debug-test
+	$(BUILD_DIR)/tests/elf-test
+	$(BUILD_DIR)/tests/heap-test
+	$(BUILD_DIR)/tests/heap-debug-test
+
+check: test
+	$(MAKE) -B iso
 
 $(BUILD_DIR):
 	mkdir -p $(BUILD_DIR)

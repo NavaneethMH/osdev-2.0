@@ -54,6 +54,10 @@ sudo apt update
 sudo apt install -y build-essential nasm xorriso qemu-system-x86 grub-pc-bin grub-common
 ```
 
+## Automated checks
+
+Run `make test` to execute the host-side ELF32 parser tests and heap allocator tests in both normal and debug configurations. Run `make check` to run those tests and force a complete kernel, app, and ISO rebuild, including the ISO content comparisons. The same `make check` command runs on pushes and pull requests through GitHub Actions. Filesystem integrity still needs a booted disk: after `make -B serial-run`, run `fsck` in TinyOS and confirm it reports zero errors. The host tests do not modify the persistent disk image.
+
 ## Build and run
 
 From the project root in Ubuntu:
@@ -243,6 +247,7 @@ For Stage 2, Milestone 1, run `taskinfo` at the TinyOS prompt. It should report 
 60. (Stage 11, Milestone 3 — Complete; verified in QEMU) Add read-only CPU topology diagnostics and document SMP readiness gates; keep application processors offline until kernel locks, interrupt routing, and per-CPU state are implemented. QEMU confirmed the BSP and Local APIC capability; its package count field was zero, so TinyOS reports that count as unavailable.
 61. (Stage 11, Milestone 4 — Complete; verified in QEMU) Test standard, older-CPU, and missing-NIC virtual hardware profiles; document device support and graceful fallback behavior. The default and `qemu32` profiles detected the RTL8139, while the no-network profile reported it unavailable; all three passed power/audio/CPU status, uptime, and clean-filesystem checks.
 62. (Stage 12, Milestone 1 — Complete; verified in QEMU) Document one canonical Ubuntu build-and-boot path and ensure generated build, ISO, and persistent disk images stay out of version control. `make -B serial-run` rebuilt the ISO and reached the TinyOS login prompt; Git ignore checks confirmed build outputs and persistent disk images are untracked.
+63. (Stage 12, Milestone 2 — Complete; verified in Ubuntu/QEMU) Add host-side ELF parser and heap allocator tests, a `make check` target for tests plus a forced ISO rebuild, and GitHub Actions automation. `make check` completed, the ISO booted in QEMU, and `fsck` reported zero errors and no orphaned clusters. Filesystem integrity remains a booted-disk check.
 
 ## License
 

@@ -1,0 +1,21 @@
+name: Build and unit checks
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential nasm xorriso mtools grub-pc-bin grub-common
+      - name: Run host tests and build ISO
+        run: make check
