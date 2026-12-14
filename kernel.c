@@ -6,6 +6,7 @@
 #include "pci.h"
 #include "rtl8139.h"
 #include "net.h"
+#include "power.h"
 #include "display.h"
 #include "keyboard.h"
 #include "timer.h"
@@ -25,6 +26,7 @@
 #define PAGING_MAPPED_LIMIT 0x02000000U /* First 32 MiB identity-mapped. */
 #define VM_DYNAMIC_TABLES 8U
 #define FRAMEBUFFER_VIRTUAL_BASE 0xE0000000U
+#define POWER_PHYSICAL_MAP_BASE 0x7F000000U
 #define FRAMEBUFFER_MAX_PAGE_TABLES VM_DYNAMIC_TABLES
 #define FRAMEBUFFER_VIRTUAL_SIZE \
     (FRAMEBUFFER_MAX_PAGE_TABLES * 0x400000U)
@@ -1262,6 +1264,63 @@ static void show_network_demo(void)
     }
 }
 
+static void show_power_status(void)
+{
+    struct power_status status;
+    power_get_status(&status);
+    put_string("Power control: ");
+    put_string(status.acpi_tables_found ? "ACPI FADT found\n"
+                                        : "ACPI tables not found\n");
+    if (status.pm1a_control_port != 0U) {
+        put_string("PM1a control port: 0x");
+        put_hex16(status.pm1a_control_port);
+        put_char('\n');
+    } else {
+        put_string("PM1a control port: QEMU/VirtualBox fallback 0x0604\n");
+    }
+    if (status.pm1b_control_port != 0U) {
+        put_string("PM1b control port: 0x");
+        put_hex16(status.pm1b_control_port);
+        put_char('\n');
+    }
+    if (status.reset_port != 0U) {
+        put_string("ACPI reset port: 0x");
+        put_hex16(status.reset_port);
+        put_string(" value: 0x");
+        put_hex8(status.reset_value);
+        put_char('\n');
+    } else {
+        put_string("Reset control: chipset/8042 fallback available\n");
+    }
+    put_string(status.s5_supported ? "ACPI S5 values: from DSDT AML\n"
+                                  : "ACPI S5 values: QEMU-compatible fallback\n");
+}
+
+static void request_shutdown(void)
+{
+    if (session_uid != ACCOUNT_UID_ROOT) {
+        put_string("Permission denied: shutdown requires root.\n");
+        return;
+    }
+    if (!power_shutdown()) {
+        put_string("Shutdown unavailable: ACPI could not be enabled.\n");
+        return;
+    }
+    put_string("ACPI S5 shutdown requested.\n");
+    for (;;) __asm__ volatile ("cli; hlt");
+}
+
+static void request_reboot(void)
+{
+    if (session_uid != ACCOUNT_UID_ROOT) {
+        put_string("Permission denied: reboot requires root.\n");
+        return;
+    }
+    put_string("ACPI reset requested.\n");
+    (void)power_reboot();
+    for (;;) __asm__ volatile ("cli; hlt");
+}
+
 static void show_mouse_info(void)
 {
     struct mouse_state state;
@@ -2049,6 +2108,8 @@ static int desktop_terminal_command_allowed(void)
            command_is("users") || command_is("whoami") ||
            command_is("netinfo") || command_is("dhcp") ||
            command_is("netdemo") ||
+           command_is("powerinfo") || command_is("shutdown") ||
+           command_is("reboot") ||
            command_starts_with("dns ") ||
            command_is("arp") || command_starts_with("ping ") ||
            command_starts_with("stat ") || command_starts_with("chmod ") ||
@@ -3179,8 +3240,7 @@ static int vm_map_page_flags(unsigned int virtual_address,
          virtual_address < FRAMEBUFFER_VIRTUAL_BASE +
                            FRAMEBUFFER_VIRTUAL_SIZE) ||
         (virtual_address & (PAGE_SIZE - 1U)) != 0U ||
-        (physical_address & (PAGE_SIZE - 1U)) != 0U ||
-        physical_address >= PAGING_MAPPED_LIMIT) {
+        (physical_address & (PAGE_SIZE - 1U)) != 0U) {
         return 0;
     }
 
@@ -3250,6 +3310,45 @@ static int vm_unmap_page(unsigned int virtual_address)
         page_directory[directory_index] = 0U;
         dynamic_page_table_used[(unsigned int)slot] = 0;
         dynamic_page_table_directory[(unsigned int)slot] = 0U;
+    }
+    return 1;
+}
+
+static int read_physical_bytes(unsigned int address,
+                               unsigned char *destination,
+                               unsigned int length)
+{
+    if (!paging_enabled || destination == 0 ||
+        (length != 0U && address > 0xFFFFFFFFU - (length - 1U))) return 0;
+    while (length != 0U) {
+        if (address < PAGING_MAPPED_LIMIT) {
+            unsigned int chunk = PAGING_MAPPED_LIMIT - address;
+            if (chunk > length) chunk = length;
+            volatile const unsigned char *source =
+                (volatile const unsigned char *)address;
+            for (unsigned int i = 0U; i < chunk; ++i) {
+                destination[i] = source[i];
+            }
+            address += chunk;
+            destination += chunk;
+            length -= chunk;
+            continue;
+        }
+        unsigned int physical_page = address & ~(PAGE_SIZE - 1U);
+        unsigned int page_offset = address & (PAGE_SIZE - 1U);
+        unsigned int chunk = PAGE_SIZE - page_offset;
+        if (chunk > length) chunk = length;
+        if (!vm_map_page(POWER_PHYSICAL_MAP_BASE, physical_page)) return 0;
+        volatile const unsigned char *source =
+            (volatile const unsigned char *)(POWER_PHYSICAL_MAP_BASE +
+                                              page_offset);
+        for (unsigned int i = 0U; i < chunk; ++i) {
+            destination[i] = source[i];
+        }
+        if (!vm_unmap_page(POWER_PHYSICAL_MAP_BASE)) return 0;
+        address += chunk;
+        destination += chunk;
+        length -= chunk;
     }
     return 1;
 }
@@ -7096,7 +7195,7 @@ static void run_command(void)
     }
 
     if (command_is("help")) {
-        put_string("Commands: help, about, users, whoami, passwd [root|guest], login, logout, lock, stat <entry>, permcheck <entry>, chmod <mode> <entry>, chown <root|guest> <entry>, taskinfo, taskdemo, sleepdemo, preemptdemo, meminfo, mmap, pages, paging, vminfo, vmtest, pfdemo, heapinfo, heapcheck, heapdemo, alloc, free [address], uptime, pci, netinfo, dhcp, arp, dns <name>, ping <IPv4|name>, netdemo, mouseinfo, fbinfo, gfxdemo, uidemo, desktop, diskinfo, fsinfo, disktest, df, fscheck <file>, fsck, fsbounds, clear, echo <text>, ring3demo, syscalldemo, usermemdemo, elfdemo, addrspacedemo, install hello|filedemo, run <app>\n");
+        put_string("Commands: help, about, users, whoami, passwd [root|guest], login, logout, lock, shutdown, reboot, powerinfo, stat <entry>, permcheck <entry>, chmod <mode> <entry>, chown <root|guest> <entry>, taskinfo, taskdemo, sleepdemo, preemptdemo, meminfo, mmap, pages, paging, vminfo, vmtest, pfdemo, heapinfo, heapcheck, heapdemo, alloc, free [address], uptime, pci, netinfo, dhcp, arp, dns <name>, ping <IPv4|name>, netdemo, mouseinfo, fbinfo, gfxdemo, uidemo, desktop, diskinfo, fsinfo, disktest, df, fscheck <file>, fsck, fsbounds, clear, echo <text>, ring3demo, syscalldemo, usermemdemo, elfdemo, addrspacedemo, install hello|filedemo, run <app>\n");
         put_string("Apps: install hello or install filedemo saves a sample ELF; run <name> loads <name>.elf from the current directory.\n");
         put_string("App file syscalls: open(name, flags), read(handle, buffer, count), write(handle, buffer, count), close(handle). Flags: read=1, write=2, create=4, truncate=8. Each I/O call is limited to 128 bytes.\n");
         put_string("Files: ls, mkdir <name>, cd <name|..|/>, pwd, rmdir <name>, rename <old> <new>\n");
@@ -7151,6 +7250,12 @@ static void run_command(void)
         put_string(" seconds\n");
     } else if (command_is("about")) {
         put_string("TinyOS is a small educational operating system.\n");
+    } else if (command_is("powerinfo")) {
+        show_power_status();
+    } else if (command_is("shutdown")) {
+        request_shutdown();
+    } else if (command_is("reboot")) {
+        request_reboot();
     } else if (command_is("passwd")) {
         auth_begin_password_change(0);
     } else if (command_starts_with("passwd ")) {
@@ -8219,6 +8324,7 @@ void kernel_main(unsigned int boot_magic, unsigned int info_address)
     initialize_idt();
     int mouse_result = mouse_initialize();
     initialize_paging();
+    power_initialize(read_physical_bytes);
     (void)rtl8139_initialize();
     initialize_task_model();
     (void)heap_initialize();
