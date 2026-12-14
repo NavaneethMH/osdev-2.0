@@ -19,7 +19,7 @@ ifeq ($(DEBUG),1)
 CFLAGS += -DHEAP_DEBUG
 endif
 
-.PHONY: all iso run serial-run debug debug-run recovery-run clean disk-image
+.PHONY: all iso run serial-run compat-run no-net-run debug debug-run recovery-run clean disk-image
 
 all: iso
 
@@ -136,6 +136,14 @@ run: iso disk-image
 
 serial-run: iso disk-image
 	qemu-system-i386 -boot order=d -cdrom $(ISO) -drive file=$(DISK_IMAGE),format=raw,if=ide,index=0,media=disk -serial stdio -m 128M $(QEMU_NETWORK) $(QEMU_AUDIO)
+
+# Compatibility profile: older emulated i386 CPU model, still with supported devices.
+compat-run: iso disk-image
+	qemu-system-i386 -boot order=d -cdrom $(ISO) -drive file=$(DISK_IMAGE),format=raw,if=ide,index=0,media=disk -serial stdio -m 128M -cpu qemu32 -smp 1 $(QEMU_NETWORK) $(QEMU_AUDIO)
+
+# Missing-NIC profile: verify the kernel remains usable without an RTL8139 device.
+no-net-run: iso disk-image
+	qemu-system-i386 -boot order=d -cdrom $(ISO) -drive file=$(DISK_IMAGE),format=raw,if=ide,index=0,media=disk -serial stdio -m 128M -cpu qemu32 -smp 1 -net none $(QEMU_AUDIO)
 
 debug:
 	$(MAKE) clean
