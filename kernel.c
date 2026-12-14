@@ -1077,7 +1077,9 @@ static void show_pci_devices(void)
 static void show_network_info(void)
 {
     struct rtl8139_status status;
+    struct network_config config;
     rtl8139_get_status(&status);
+    network_get_config(&config);
     put_string("Network adapter: RTL8139\n");
     if (!status.discovered) {
         put_string("State: unavailable (no RTL8139 found)\n");
@@ -1102,15 +1104,73 @@ static void show_network_info(void)
     }
     put_string("\nLink: ");
     put_string(status.link_up ? "up\n" : "down\n");
-    put_string("IPv4: 10.0.2.15/24  gateway: 10.0.2.2\n");
+    put_string("IPv4: ");
+    for (unsigned int i = 0U; i < 4U; ++i) {
+        if (i != 0U) put_char('.');
+        put_unsigned(config.address[i]);
+    }
+    put_char('/');
+    for (unsigned int i = 0U; i < 4U; ++i) {
+        if (i != 0U) put_char('.');
+        put_unsigned(config.netmask[i]);
+    }
+    put_string("  gateway: ");
+    for (unsigned int i = 0U; i < 4U; ++i) {
+        if (i != 0U) put_char('.');
+        put_unsigned(config.gateway[i]);
+    }
+    put_string("\nDNS: ");
+    for (unsigned int i = 0U; i < 4U; ++i) {
+        if (i != 0U) put_char('.');
+        put_unsigned(config.dns_server[i]);
+    }
+    put_string(config.dhcp_lease ? "\nDHCP: lease active\n"
+                                 : "\nDHCP: no lease (QEMU defaults)\n");
+    if (config.dhcp_lease) {
+        put_string("Lease seconds: ");
+        put_unsigned(config.lease_seconds);
+        put_char('\n');
+    }
     put_string("Controller: ");
-    put_string(status.initialized ? "initialized; Ethernet, ARP, IPv4, ICMP ready\n"
+    put_string(status.initialized ? "initialized; Ethernet, ARP, IPv4, ICMP, UDP ready\n"
                                   : "not initialized\n");
     if (!status.initialized) {
         put_string("Details: ");
         put_string(rtl8139_error_string(status.error));
         put_char('\n');
     }
+}
+
+static void show_dhcp(void)
+{
+    put_string("Requesting DHCP lease ...\n");
+    if (!network_dhcp()) {
+        put_string("DHCP failed or timed out; current network settings remain active.\n");
+        return;
+    }
+    put_string("DHCP lease acquired.\n");
+    show_network_info();
+}
+
+static void show_dns_lookup(const char *name)
+{
+    unsigned char address[4];
+    put_string("DNS lookup: ");
+    put_string(name);
+    put_string(" ...\n");
+    int result = network_dns_lookup(name, address);
+    if (result != 1) {
+        put_string(result == 0 ? "DNS lookup timed out or returned no A record.\n"
+                               : "Invalid DNS name.\n");
+        return;
+    }
+    put_string(name);
+    put_string(" is ");
+    for (unsigned int i = 0U; i < sizeof(address); ++i) {
+        if (i != 0U) put_char('.');
+        put_unsigned(address[i]);
+    }
+    put_char('\n');
 }
 
 static void show_arp_gateway(void)
@@ -1145,7 +1205,7 @@ static void show_ping(const char *destination)
     } else if (result == 0) {
         put_string("Request timed out.\n");
     } else {
-        put_string("Invalid IPv4 address or network adapter unavailable.\n");
+        put_string("Invalid IPv4 address, DNS failure, or network adapter unavailable.\n");
     }
 }
 
@@ -1934,7 +1994,8 @@ static int desktop_terminal_command_allowed(void)
            command_is("ls") || command_is("pwd") || command_is("df") ||
            command_is("clear") || command_starts_with("cd ") ||
            command_is("users") || command_is("whoami") ||
-           command_is("netinfo") ||
+           command_is("netinfo") || command_is("dhcp") ||
+           command_starts_with("dns ") ||
            command_is("arp") || command_starts_with("ping ") ||
            command_starts_with("stat ") || command_starts_with("chmod ") ||
            command_starts_with("chown ") ||
@@ -6981,7 +7042,7 @@ static void run_command(void)
     }
 
     if (command_is("help")) {
-        put_string("Commands: help, about, users, whoami, passwd [root|guest], login, logout, lock, stat <entry>, permcheck <entry>, chmod <mode> <entry>, chown <root|guest> <entry>, taskinfo, taskdemo, sleepdemo, preemptdemo, meminfo, mmap, pages, paging, vminfo, vmtest, pfdemo, heapinfo, heapcheck, heapdemo, alloc, free [address], uptime, pci, netinfo, arp, ping <IPv4>, mouseinfo, fbinfo, gfxdemo, uidemo, desktop, diskinfo, fsinfo, disktest, df, fscheck <file>, fsck, fsbounds, clear, echo <text>, ring3demo, syscalldemo, usermemdemo, elfdemo, addrspacedemo, install hello|filedemo, run <app>\n");
+        put_string("Commands: help, about, users, whoami, passwd [root|guest], login, logout, lock, stat <entry>, permcheck <entry>, chmod <mode> <entry>, chown <root|guest> <entry>, taskinfo, taskdemo, sleepdemo, preemptdemo, meminfo, mmap, pages, paging, vminfo, vmtest, pfdemo, heapinfo, heapcheck, heapdemo, alloc, free [address], uptime, pci, netinfo, dhcp, arp, dns <name>, ping <IPv4|name>, mouseinfo, fbinfo, gfxdemo, uidemo, desktop, diskinfo, fsinfo, disktest, df, fscheck <file>, fsck, fsbounds, clear, echo <text>, ring3demo, syscalldemo, usermemdemo, elfdemo, addrspacedemo, install hello|filedemo, run <app>\n");
         put_string("Apps: install hello or install filedemo saves a sample ELF; run <name> loads <name>.elf from the current directory.\n");
         put_string("App file syscalls: open(name, flags), read(handle, buffer, count), write(handle, buffer, count), close(handle). Flags: read=1, write=2, create=4, truncate=8. Each I/O call is limited to 128 bytes.\n");
         put_string("Files: ls, mkdir <name>, cd <name|..|/>, pwd, rmdir <name>, rename <old> <new>\n");
@@ -7277,8 +7338,12 @@ static void run_command(void)
         show_pci_devices();
     } else if (command_is("netinfo")) {
         show_network_info();
+    } else if (command_is("dhcp")) {
+        show_dhcp();
     } else if (command_is("arp")) {
         show_arp_gateway();
+    } else if (command_starts_with("dns ")) {
+        show_dns_lookup(command + 4U);
     } else if (command_starts_with("ping ")) {
         show_ping(command + 5U);
     } else if (command_is("mouseinfo")) {
