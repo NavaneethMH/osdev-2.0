@@ -10,6 +10,16 @@ enum {
     USER_ADDRESS = 0x00400000U
 };
 
+static unsigned int fuzz_state = 0x6D2B79F5U;
+
+static unsigned int fuzz_next(void)
+{
+    fuzz_state ^= fuzz_state << 13;
+    fuzz_state ^= fuzz_state >> 17;
+    fuzz_state ^= fuzz_state << 5;
+    return fuzz_state;
+}
+
 static void put_u16(unsigned char *bytes, unsigned int value)
 {
     bytes[0] = (unsigned char)value;
@@ -68,6 +78,62 @@ static int expect_result(const char *name, const unsigned char *image,
     return 1;
 }
 
+static int parsed_image_is_safe(const unsigned char *image,
+                                unsigned int size)
+{
+    struct elf32_image_info info;
+    if (elf32_validate(image, size, &info) != ELF32_VALID) {
+        return 1;
+    }
+    if (info.load_segment_count == 0U ||
+        info.load_segment_count > ELF32_MAX_LOAD_SEGMENTS ||
+        info.lowest_address >= info.highest_address) {
+        return 0;
+    }
+    for (unsigned int i = 0U; i < info.load_segment_count; ++i) {
+        const struct elf32_load_segment *segment = &info.segments[i];
+        if (segment->offset > size || segment->file_size > size - segment->offset ||
+            segment->memory_size < segment->file_size ||
+            segment->virtual_address < 0x00400000U ||
+            segment->memory_size > 0xC0000000U - segment->virtual_address ||
+            (segment->flags & 3U) == 3U) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+static int mutation_stress(void)
+{
+    unsigned char seed[TEST_IMAGE_SIZE];
+    unsigned char input[512];
+    make_image(seed);
+
+    for (unsigned int iteration = 0U; iteration < 20000U; ++iteration) {
+        unsigned int size = fuzz_next() % (sizeof(input) + 1U);
+        for (unsigned int i = 0U; i < size; ++i) {
+            input[i] = (unsigned char)fuzz_next();
+        }
+        if ((iteration & 1U) != 0U) {
+            unsigned int copy_size = size < sizeof(seed) ? size : sizeof(seed);
+            memcpy(input, seed, copy_size);
+            for (unsigned int change = 0U; change < 1U + fuzz_next() % 4U;
+                 ++change) {
+                if (size != 0U) {
+                    unsigned int index = fuzz_next() % size;
+                    input[index] ^= (unsigned char)(1U << (fuzz_next() & 7U));
+                }
+            }
+        }
+        if (!parsed_image_is_safe(input, size)) {
+            fprintf(stderr, "ELF parser returned unsafe metadata at mutation %u\n",
+                    iteration);
+            return 0;
+        }
+    }
+    return 1;
+}
+
 int main(void)
 {
     unsigned char image[TEST_IMAGE_SIZE];
@@ -121,6 +187,9 @@ int main(void)
         fputs("built-in ELF validation regression demo failed\n", stderr);
         return 1;
     }
-    puts("ELF parser tests passed.");
+    if (!mutation_stress()) {
+        return 1;
+    }
+    puts("ELF parser tests passed (20,000 deterministic mutations).");
     return 0;
 }

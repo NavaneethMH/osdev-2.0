@@ -69,7 +69,7 @@ endobj
 << /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents 8 0 R >>
 endobj
 8 0 obj
-<< /Length 6237 >>
+<< /Length 6571 >>
 stream
 BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 790.0 Tm (3. M3 \227 User and data model. Complete. user-and-data-model.md defines the built-in account roles,) Tj ET
 BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 777.0 Tm (application expectations, state locations, backup/reset/recovery rules, and explicit compatibility) Tj ET
@@ -88,31 +88,33 @@ BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 571.0 Tm (1. M1 \227 Baseline re
 BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 558.0 Tm (boots an isolated disposable disk and checks the shell, user-mode apps/demos, filesystem, network,) Tj ET
 BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 545.0 Tm (and VM devices with explicit pass/fail output. Verified in Ubuntu/QEMU: all 34 shell checks passed,) Tj ET
 BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 532.0 Tm (including both installed ELF apps and filesystem cleanup.) Tj ET
-BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 517.0 Tm (2. M2 \227 Host-side tests and fuzzing. Expand tests for ELF parsing, memory allocators, filesystem) Tj ET
-BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 504.0 Tm (metadata, and every parser that consumes disk or user input. Add sanitizers and fuzz targets where) Tj ET
-BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 491.0 Tm (the host toolchain supports them.) Tj ET
-BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 476.0 Tm (3. M3 \227 VM fault and persistence tests. Exercise empty/full disks, invalid images, restart) Tj ET
-BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 463.0 Tm (persistence, interrupted writes, recovery, and corrupted copies. Ensure tests never touch the normal) Tj ET
-BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 450.0 Tm (user disk.) Tj ET
-BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 435.0 Tm (4. M4 \227 CI and build provenance. Build and test from a clean checkout, verify ISO contents, retain) Tj ET
-BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 422.0 Tm (useful logs, and record the source commit and toolchain for every release artifact.) Tj ET
-BT /F1 9.7 Tf 0.080 0.120 0.160 rg 1 0 0 1 48.0 402.0 Tm (Exit gate: pull requests run deterministic host and QEMU checks; failures identify the failed) Tj ET
-BT /F1 9.7 Tf 0.080 0.120 0.160 rg 1 0 0 1 48.0 388.5 Tm (scenario; data-disk tests use disposable images.) Tj ET
-BT /F2 14 Tf 0.080 0.280 0.400 rg 1 0 0 1 48.0 358.0 Tm (Stage 15 \227 Establish a modern VM boot foundation) Tj ET
-BT /F1 9.7 Tf 0.080 0.120 0.160 rg 1 0 0 1 48.0 331.0 Tm (Goal: migrate deliberately toward a maintainable 64-bit VM kernel while keeping a known-good boot) Tj ET
-BT /F1 9.7 Tf 0.080 0.120 0.160 rg 1 0 0 1 48.0 317.5 Tm (path available.) Tj ET
-BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 296.0 Tm (1. M1 \227 Boot path prototype. Build a separate x86_64 kernel image and boot it in QEMU with the) Tj ET
-BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 283.0 Tm (selected firmware profile. Do not replace the known-good release image yet.) Tj ET
-BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 268.0 Tm (2. M2 \227 Early platform and memory setup. Validate firmware-provided memory regions, reserve kernel) Tj ET
-BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 255.0 Tm (and device ranges, and initialize physical and virtual memory without assuming fixed addresses.) Tj ET
-BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 240.0 Tm (3. M3 \227 Exceptions and interrupt foundation. Add reliable exception reporting, a modern timer and) Tj ET
-BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 227.0 Tm (interrupt-controller path for the selected VM, and serial diagnostics that work when graphics fail.) Tj ET
-BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 212.0 Tm (4. M4 \227 Boot profile qualification. Exercise cold boot, reboot, low-memory failure, missing optional) Tj ET
-BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 199.0 Tm (devices, and ISO checksum/install instructions on the target QEMU profile.) Tj ET
-BT /F1 9.7 Tf 0.080 0.120 0.160 rg 1 0 0 1 48.0 179.0 Tm (Exit gate: the new kernel boots repeatably in the documented QEMU profile and fails safely with) Tj ET
-BT /F1 9.7 Tf 0.080 0.120 0.160 rg 1 0 0 1 48.0 165.5 Tm (useful diagnostics. Keep the 32-bit image available until feature parity and disk migration are) Tj ET
-BT /F1 9.7 Tf 0.080 0.120 0.160 rg 1 0 0 1 48.0 152.0 Tm (proven.) Tj ET
-BT /F2 14 Tf 0.080 0.280 0.400 rg 1 0 0 1 48.0 121.5 Tm (Stage 16 \227 Isolated processes and safe memory) Tj ET
+BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 517.0 Tm (2. M2 \227 Host-side tests and fuzzing. In progress; first slice verified in Ubuntu. make test now) Tj ET
+BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 504.0 Tm (applies 20,000 deterministic mutations to ELF inputs and 5,000 allocation/free operations to the) Tj ET
+BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 491.0 Tm (heap in both normal and debug modes. make sanitize-test runs the ELF and heap suites under) Tj ET
+BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 478.0 Tm (AddressSanitizer and UBSan; both targets passed. Host coverage for filesystem metadata and the) Tj ET
+BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 465.0 Tm (remaining disk/user-input parsers is still outstanding.) Tj ET
+BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 450.0 Tm (3. M3 \227 VM fault and persistence tests. Exercise empty/full disks, invalid images, restart) Tj ET
+BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 437.0 Tm (persistence, interrupted writes, recovery, and corrupted copies. Ensure tests never touch the normal) Tj ET
+BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 424.0 Tm (user disk.) Tj ET
+BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 409.0 Tm (4. M4 \227 CI and build provenance. Build and test from a clean checkout, verify ISO contents, retain) Tj ET
+BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 396.0 Tm (useful logs, and record the source commit and toolchain for every release artifact.) Tj ET
+BT /F1 9.7 Tf 0.080 0.120 0.160 rg 1 0 0 1 48.0 376.0 Tm (Exit gate: pull requests run deterministic host and QEMU checks; failures identify the failed) Tj ET
+BT /F1 9.7 Tf 0.080 0.120 0.160 rg 1 0 0 1 48.0 362.5 Tm (scenario; data-disk tests use disposable images.) Tj ET
+BT /F2 14 Tf 0.080 0.280 0.400 rg 1 0 0 1 48.0 332.0 Tm (Stage 15 \227 Establish a modern VM boot foundation) Tj ET
+BT /F1 9.7 Tf 0.080 0.120 0.160 rg 1 0 0 1 48.0 305.0 Tm (Goal: migrate deliberately toward a maintainable 64-bit VM kernel while keeping a known-good boot) Tj ET
+BT /F1 9.7 Tf 0.080 0.120 0.160 rg 1 0 0 1 48.0 291.5 Tm (path available.) Tj ET
+BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 270.0 Tm (1. M1 \227 Boot path prototype. Build a separate x86_64 kernel image and boot it in QEMU with the) Tj ET
+BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 257.0 Tm (selected firmware profile. Do not replace the known-good release image yet.) Tj ET
+BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 242.0 Tm (2. M2 \227 Early platform and memory setup. Validate firmware-provided memory regions, reserve kernel) Tj ET
+BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 229.0 Tm (and device ranges, and initialize physical and virtual memory without assuming fixed addresses.) Tj ET
+BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 214.0 Tm (3. M3 \227 Exceptions and interrupt foundation. Add reliable exception reporting, a modern timer and) Tj ET
+BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 201.0 Tm (interrupt-controller path for the selected VM, and serial diagnostics that work when graphics fail.) Tj ET
+BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 186.0 Tm (4. M4 \227 Boot profile qualification. Exercise cold boot, reboot, low-memory failure, missing optional) Tj ET
+BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 173.0 Tm (devices, and ISO checksum/install instructions on the target QEMU profile.) Tj ET
+BT /F1 9.7 Tf 0.080 0.120 0.160 rg 1 0 0 1 48.0 153.0 Tm (Exit gate: the new kernel boots repeatably in the documented QEMU profile and fails safely with) Tj ET
+BT /F1 9.7 Tf 0.080 0.120 0.160 rg 1 0 0 1 48.0 139.5 Tm (useful diagnostics. Keep the 32-bit image available until feature parity and disk migration are) Tj ET
+BT /F1 9.7 Tf 0.080 0.120 0.160 rg 1 0 0 1 48.0 126.0 Tm (proven.) Tj ET
+BT /F2 14 Tf 0.080 0.280 0.400 rg 1 0 0 1 48.0 95.5 Tm (Stage 16 \227 Isolated processes and safe memory) Tj ET
 0.75 0.79 0.82 RG 48 35 m 547 35 l S
 BT /F1 8 Tf 0.380 0.420 0.460 rg 1 0 0 1 48.0 22.0 Tm (TinyOS VM-First Scaling Roadmap) Tj ET
 BT /F1 8 Tf 0.380 0.420 0.460 rg 1 0 0 1 515.0 22.0 Tm (2) Tj ET
@@ -271,14 +273,14 @@ xref
 0000000482 00000 n 
 0000006666 00000 n 
 0000006802 00000 n 
-0000013090 00000 n 
-0000013227 00000 n 
-0000019373 00000 n 
-0000019511 00000 n 
-0000025919 00000 n 
-0000026057 00000 n 
+0000013424 00000 n 
+0000013561 00000 n 
+0000019707 00000 n 
+0000019845 00000 n 
+0000026253 00000 n 
+0000026391 00000 n 
 trailer
 << /Size 15 /Root 1 0 R /Info << /Title (TinyOS VM-First Scaling Roadmap) >> >>
 startxref
-29601
+29935
 %%EOF

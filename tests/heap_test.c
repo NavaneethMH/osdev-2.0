@@ -3,10 +3,82 @@
 
 #include "../heap.h"
 
+enum { STRESS_SLOTS = 128, STRESS_ITERATIONS = 5000 };
+
+struct stress_allocation {
+    unsigned char *pointer;
+    unsigned int size;
+    unsigned char value;
+};
+
+static unsigned int stress_state = 0xA341316CU;
+
+static unsigned int stress_next(void)
+{
+    stress_state ^= stress_state << 13;
+    stress_state ^= stress_state >> 17;
+    stress_state ^= stress_state << 5;
+    return stress_state;
+}
+
 static int fail(const char *message)
 {
     fprintf(stderr, "heap test failed: %s\n", message);
     return 1;
+}
+
+static int stress_allocator(void)
+{
+    struct stress_allocation allocations[STRESS_SLOTS] = {0};
+    struct kernel_heap_stats stats;
+    unsigned int active = 0U;
+
+    for (unsigned int iteration = 0U; iteration < STRESS_ITERATIONS;
+         ++iteration) {
+        unsigned int slot = stress_next() % STRESS_SLOTS;
+        struct stress_allocation *allocation = &allocations[slot];
+        if (allocation->pointer != 0) {
+            if (allocation->pointer[0] != allocation->value ||
+                allocation->pointer[allocation->size - 1U] != allocation->value) {
+                return fail("stress allocation contents remain isolated");
+            }
+            if (kfree(allocation->pointer) != 1) {
+                return fail("stress allocation frees");
+            }
+            allocation->pointer = 0;
+            --active;
+        } else {
+            unsigned int size = 1U + stress_next() % 2048U;
+            unsigned char *pointer = kmalloc(size);
+            if (pointer != 0) {
+                unsigned char value = (unsigned char)(iteration | 1U);
+                allocation->pointer = pointer;
+                allocation->size = size;
+                allocation->value = value;
+                pointer[0] = value;
+                pointer[size - 1U] = value;
+                ++active;
+            }
+        }
+        if (!heap_get_stats(&stats) || stats.allocations != active) {
+            return fail("stress allocation accounting");
+        }
+    }
+
+    for (unsigned int i = 0U; i < STRESS_SLOTS; ++i) {
+        if (allocations[i].pointer != 0) {
+            if (allocations[i].pointer[0] != allocations[i].value ||
+                allocations[i].pointer[allocations[i].size - 1U] !=
+                    allocations[i].value || kfree(allocations[i].pointer) != 1) {
+                return fail("stress cleanup and content verification");
+            }
+        }
+    }
+    if (!heap_get_stats(&stats) || stats.allocations != 0U ||
+        stats.free != stats.capacity || stats.largest_free != stats.free) {
+        return fail("stress frees coalesce the heap");
+    }
+    return 0;
 }
 
 int main(void)
@@ -58,6 +130,9 @@ int main(void)
     if (!heap_get_stats(&stats) || stats.allocations != 0U) {
         return fail("heap remains consistent after rejected frees");
     }
+    if (stress_allocator() != 0) {
+        return 1;
+    }
 #ifdef HEAP_DEBUG
     if (!stats.debug_enabled || stats.invalid_frees != 1U ||
         stats.double_frees != 1U) {
@@ -68,6 +143,6 @@ int main(void)
         return fail("normal heap build should not enable debug tracking");
     }
 #endif
-    puts("Heap allocator tests passed.");
+    puts("Heap allocator tests passed (5,000 deterministic operations).");
     return 0;
 }

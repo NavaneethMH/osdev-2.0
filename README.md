@@ -56,7 +56,7 @@ sudo apt install -y build-essential nasm xorriso mtools qemu-system-x86 grub-pc-
 
 ## Automated checks
 
-Run `make test` to execute the host-side ELF32 parser tests and heap allocator tests in both normal and debug configurations. Run `make check` to run those tests and force a complete kernel, app, and ISO rebuild, including the ISO content comparisons. The same `make check` command runs on pushes and pull requests through GitHub Actions. For booted shell, user-mode app, filesystem, and device checks, run `make -B vm-check`; it creates and removes a disposable disk under the system temporary directory and never touches `disk/tinyos.img`. See [`docs/vm-regression.md`](docs/vm-regression.md) for the coverage and diagnostics. CI integration is planned for Stage 14 Milestone 4.
+Run `make test` to execute the host-side ELF32 parser tests and heap allocator tests in both normal and debug configurations, including deterministic mutation/stress cases. Run `make sanitize-test` to repeat them with AddressSanitizer and UBSan. Run `make check` to run the standard host tests and force a complete kernel, app, and ISO rebuild, including the ISO content comparisons. The same `make check` command runs on pushes and pull requests through GitHub Actions. For booted shell, user-mode app, filesystem, and device checks, run `make -B vm-check`; it creates and removes a disposable disk under the system temporary directory and never touches `disk/tinyos.img`. See [`docs/vm-regression.md`](docs/vm-regression.md) for the coverage and diagnostics. CI integration is planned for Stage 14 Milestone 4.
 
 ## VM setup and release downloads
 
