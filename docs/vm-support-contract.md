@@ -2,6 +2,8 @@
 
 This document defines the VM profile TinyOS currently supports and the profiles that remain experimental. It describes guest virtual hardware only; it does not authorize physical-host installation, host-disk access, or physical-device passthrough.
 
+The project has selected x86_64 with UEFI as its long-term direction in [ADR 0001](architecture-decisions/0001-x86_64-uefi-vm-target.md). That decision does not change this contract: the currently supported image remains 32-bit and BIOS-booted until the new profile passes the documented migration and qualification gates.
+
 ## Required QEMU profile
 
 Use the QEMU build included in Ubuntu's `qemu-system-x86` package. The repository does not yet pin a minimum QEMU package version; include `qemu-system-i386 --version` in reports for compatibility problems. Version capture and clean-environment reproducibility are planned under Stage 14.
