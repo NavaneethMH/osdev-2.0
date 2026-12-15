@@ -4,6 +4,9 @@ Stage 11 targets BIOS-booted 32-bit x86 virtual machines. These profiles are
 kept intentionally small so hardware behavior can be reproduced without
 changing the persistent disk image.
 
+The required machine, firmware, memory, disk, display, input, networking, and
+audio settings are defined in [`vm-support-contract.md`](vm-support-contract.md).
+
 ## Device support matrix
 
 | Device or service | Standard QEMU profile | Compatibility profile | Missing-NIC profile |
@@ -73,8 +76,8 @@ verification targets and do not run during the default build.
   only the bootstrap processor until the SMP prerequisites in
   [`smp-readiness.md`](smp-readiness.md) are implemented and verified.
 
-Verified in QEMU on 2026-12-14: the standard and `qemu32` profiles each found
-six PCI functions, including RTL8139 at `00:03.0`; the missing-NIC profile found
-five and reported `RTL8139 PCI device not found`. The power, audio, CPU, uptime,
-and filesystem checks passed in all three profiles, with `fsck` reporting zero
-errors. A direct TinyOS boot in VirtualBox remains unverified.
+Verified in QEMU on 2026-12-15: the standard and explicit `qemu32` profiles each
+found six PCI functions, including RTL8139 at `00:03.0`; the missing-NIC profile
+found five and reported `RTL8139 PCI device not found`. The power, audio, CPU,
+uptime, and filesystem checks passed in all three profiles, with `fsck`
+reporting zero errors. A direct TinyOS boot in VirtualBox remains unverified.

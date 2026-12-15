@@ -6,7 +6,7 @@ DISK_IMAGE := disk/tinyos.img
 RECOVERY_DISK_IMAGE := disk/tinyos-recovery.img
 DISK_SIZE_MB := 16
 QEMU_NETWORK := -netdev user,id=net0 -device rtl8139,netdev=net0
-QEMU_AUDIO ?= -audiodev pa,id=tinyos-speaker -machine pcspk-audiodev=tinyos-speaker
+QEMU_AUDIO ?= -audiodev pa,id=tinyos-speaker -machine pc,pcspk-audiodev=tinyos-speaker
 HOST_CC ?= cc
 HOST_CFLAGS ?= -std=c11 -Wall -Wextra -Werror -O2 -no-pie
 
