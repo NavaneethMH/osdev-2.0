@@ -238,6 +238,7 @@ static const char *desktop_editor_status = "";
 static int command_is(const char *expected);
 static int command_starts_with(const char *prefix);
 static void put_char(char character);
+static void copy_kernel_device_mappings(void);
 static void run_command(void);
 static void show_prompt(void);
 static unsigned int entries_in_directory(unsigned char parent);
@@ -3729,6 +3730,7 @@ static int prepare_user_address_space(void)
         /* Keep every shared kernel mapping supervisor-only in the process. */
         user_address_space_directory[i] = page_directory[i] & ~0x04U;
     }
+    copy_kernel_device_mappings();
 
     clear_physical_page(address_space_code_physical);
     clear_physical_page(address_space_stack_physical);
@@ -3767,6 +3769,21 @@ static void cleanup_user_address_space(void)
     if (address_space_code_physical != 0U) {
         (void)release_page(address_space_code_physical);
         address_space_code_physical = 0U;
+    }
+}
+
+/* Keep kernel device mappings available while a process address space is
+   active. The framebuffer lives outside the low identity map, and kernel
+   console writes from syscalls must remain supervisor-only in ring 3. */
+static void copy_kernel_device_mappings(void)
+{
+    unsigned int first = FRAMEBUFFER_VIRTUAL_BASE >> 22;
+    unsigned int count = FRAMEBUFFER_VIRTUAL_SIZE / 0x400000U;
+    for (unsigned int i = 0U; i < count && first + i < 1024U; ++i) {
+        unsigned int entry = page_directory[first + i];
+        if ((entry & 0x01U) != 0U) {
+            user_address_space_directory[first + i] = entry & ~0x04U;
+        }
     }
 }
 
@@ -6888,6 +6905,7 @@ static int prepare_user_elf_address_space(
     for (unsigned int i = 0U; i < PAGE_TABLES_FOR_LIMIT; ++i) {
         user_address_space_directory[i] = page_directory[i] & ~0x04U;
     }
+    copy_kernel_device_mappings();
 
     clear_physical_page(address_space_code_physical);
     clear_physical_page(address_space_stack_physical);

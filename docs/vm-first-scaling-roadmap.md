@@ -34,7 +34,7 @@ Keep the existing milestone history in `README.md`. Use the stages below for fut
 
 **Goal:** detect regressions quickly and make failures reproducible without relying on manual inspection alone.
 
-1. **M1 — Baseline regression suite.** Turn the current boot, shell, user-mode demos, filesystem checks, and network/device status into repeatable VM checks with clear pass/fail output.
+1. **M1 — Baseline regression suite. Complete.** [`vm-regression.md`](vm-regression.md) documents `make -B vm-check`, which boots an isolated disposable disk and checks the shell, user-mode apps/demos, filesystem, network, and VM devices with explicit pass/fail output. Verified in Ubuntu/QEMU: all 34 shell checks passed, including both installed ELF apps and filesystem cleanup.
 2. **M2 — Host-side tests and fuzzing.** Expand tests for ELF parsing, memory allocators, filesystem metadata, and every parser that consumes disk or user input. Add sanitizers and fuzz targets where the host toolchain supports them.
 3. **M3 — VM fault and persistence tests.** Exercise empty/full disks, invalid images, restart persistence, interrupted writes, recovery, and corrupted copies. Ensure tests never touch the normal user disk.
 4. **M4 — CI and build provenance.** Build and test from a clean checkout, verify ISO contents, retain useful logs, and record the source commit and toolchain for every release artifact.

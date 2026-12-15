@@ -21,7 +21,7 @@ ifeq ($(DEBUG),1)
 CFLAGS += -DHEAP_DEBUG
 endif
 
-.PHONY: all iso test check run serial-run compat-run no-net-run debug debug-run recovery-run clean disk-image
+.PHONY: all iso test check vm-check run serial-run compat-run no-net-run debug debug-run recovery-run clean disk-image
 
 all: iso
 
@@ -44,6 +44,9 @@ test: $(BUILD_DIR)/tests/elf-test $(BUILD_DIR)/tests/heap-test $(BUILD_DIR)/test
 
 check: test
 	$(MAKE) -B iso
+
+vm-check: iso
+	python3 tools/vm_regression.py --iso $(ISO)
 
 $(BUILD_DIR):
 	mkdir -p $(BUILD_DIR)

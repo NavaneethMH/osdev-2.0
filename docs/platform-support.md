@@ -28,6 +28,12 @@ and are not expected to work unchanged on VirtualBox networking.
 
 ## Repeatable profiles
 
+The standard QEMU boot, shell, user-mode demo, filesystem, and device baseline
+can also run unattended with `make -B vm-check`. It uses a fresh disposable
+disk and checks each command's serial output; see [`vm-regression.md`](vm-regression.md).
+The profile-specific steps below remain useful for compatibility and fallback
+checks.
+
 From Ubuntu, in the shared project directory:
 
 ```sh

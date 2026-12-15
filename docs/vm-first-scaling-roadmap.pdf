@@ -69,7 +69,7 @@ endobj
 << /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents 8 0 R >>
 endobj
 8 0 obj
-<< /Length 6178 >>
+<< /Length 6237 >>
 stream
 BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 790.0 Tm (3. M3 \227 User and data model. Complete. user-and-data-model.md defines the built-in account roles,) Tj ET
 BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 777.0 Tm (application expectations, state locations, backup/reset/recovery rules, and explicit compatibility) Tj ET
@@ -84,35 +84,35 @@ BT /F1 9.7 Tf 0.080 0.120 0.160 rg 1 0 0 1 48.0 663.5 Tm (rules, and non-goals f
 BT /F2 14 Tf 0.080 0.280 0.400 rg 1 0 0 1 48.0 633.0 Tm (Stage 14 \227 Make changes reproducible) Tj ET
 BT /F1 9.7 Tf 0.080 0.120 0.160 rg 1 0 0 1 48.0 606.0 Tm (Goal: detect regressions quickly and make failures reproducible without relying on manual inspection) Tj ET
 BT /F1 9.7 Tf 0.080 0.120 0.160 rg 1 0 0 1 48.0 592.5 Tm (alone.) Tj ET
-BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 571.0 Tm (1. M1 \227 Baseline regression suite. Turn the current boot, shell, user-mode demos, filesystem checks,) Tj ET
-BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 558.0 Tm (and network/device status into repeatable VM checks with clear pass/fail output.) Tj ET
-BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 543.0 Tm (2. M2 \227 Host-side tests and fuzzing. Expand tests for ELF parsing, memory allocators, filesystem) Tj ET
-BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 530.0 Tm (metadata, and every parser that consumes disk or user input. Add sanitizers and fuzz targets where) Tj ET
-BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 517.0 Tm (the host toolchain supports them.) Tj ET
-BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 502.0 Tm (3. M3 \227 VM fault and persistence tests. Exercise empty/full disks, invalid images, restart) Tj ET
-BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 489.0 Tm (persistence, interrupted writes, recovery, and corrupted copies. Ensure tests never touch the normal) Tj ET
-BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 476.0 Tm (user disk.) Tj ET
-BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 461.0 Tm (4. M4 \227 CI and build provenance. Build and test from a clean checkout, verify ISO contents, retain) Tj ET
-BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 448.0 Tm (useful logs, and record the source commit and toolchain for every release artifact.) Tj ET
-BT /F1 9.7 Tf 0.080 0.120 0.160 rg 1 0 0 1 48.0 428.0 Tm (Exit gate: pull requests run deterministic host and QEMU checks; failures identify the failed) Tj ET
-BT /F1 9.7 Tf 0.080 0.120 0.160 rg 1 0 0 1 48.0 414.5 Tm (scenario; data-disk tests use disposable images.) Tj ET
-BT /F2 14 Tf 0.080 0.280 0.400 rg 1 0 0 1 48.0 384.0 Tm (Stage 15 \227 Establish a modern VM boot foundation) Tj ET
-BT /F1 9.7 Tf 0.080 0.120 0.160 rg 1 0 0 1 48.0 357.0 Tm (Goal: migrate deliberately toward a maintainable 64-bit VM kernel while keeping a known-good boot) Tj ET
-BT /F1 9.7 Tf 0.080 0.120 0.160 rg 1 0 0 1 48.0 343.5 Tm (path available.) Tj ET
-BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 322.0 Tm (1. M1 \227 Boot path prototype. Build a separate x86_64 kernel image and boot it in QEMU with the) Tj ET
-BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 309.0 Tm (selected firmware profile. Do not replace the known-good release image yet.) Tj ET
-BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 294.0 Tm (2. M2 \227 Early platform and memory setup. Validate firmware-provided memory regions, reserve kernel) Tj ET
-BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 281.0 Tm (and device ranges, and initialize physical and virtual memory without assuming fixed addresses.) Tj ET
-BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 266.0 Tm (3. M3 \227 Exceptions and interrupt foundation. Add reliable exception reporting, a modern timer and) Tj ET
-BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 253.0 Tm (interrupt-controller path for the selected VM, and serial diagnostics that work when graphics fail.) Tj ET
-BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 238.0 Tm (4. M4 \227 Boot profile qualification. Exercise cold boot, reboot, low-memory failure, missing optional) Tj ET
-BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 225.0 Tm (devices, and ISO checksum/install instructions on the target QEMU profile.) Tj ET
-BT /F1 9.7 Tf 0.080 0.120 0.160 rg 1 0 0 1 48.0 205.0 Tm (Exit gate: the new kernel boots repeatably in the documented QEMU profile and fails safely with) Tj ET
-BT /F1 9.7 Tf 0.080 0.120 0.160 rg 1 0 0 1 48.0 191.5 Tm (useful diagnostics. Keep the 32-bit image available until feature parity and disk migration are) Tj ET
-BT /F1 9.7 Tf 0.080 0.120 0.160 rg 1 0 0 1 48.0 178.0 Tm (proven.) Tj ET
-BT /F2 14 Tf 0.080 0.280 0.400 rg 1 0 0 1 48.0 147.5 Tm (Stage 16 \227 Isolated processes and safe memory) Tj ET
-BT /F1 9.7 Tf 0.080 0.120 0.160 rg 1 0 0 1 48.0 120.5 Tm (Goal: make user applications separate, bounded units that cannot read or corrupt kernel or) Tj ET
-BT /F1 9.7 Tf 0.080 0.120 0.160 rg 1 0 0 1 48.0 107.0 Tm (peer-process memory.) Tj ET
+BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 571.0 Tm (1. M1 \227 Baseline regression suite. Complete. vm-regression.md documents make -B vm-check, which) Tj ET
+BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 558.0 Tm (boots an isolated disposable disk and checks the shell, user-mode apps/demos, filesystem, network,) Tj ET
+BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 545.0 Tm (and VM devices with explicit pass/fail output. Verified in Ubuntu/QEMU: all 34 shell checks passed,) Tj ET
+BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 532.0 Tm (including both installed ELF apps and filesystem cleanup.) Tj ET
+BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 517.0 Tm (2. M2 \227 Host-side tests and fuzzing. Expand tests for ELF parsing, memory allocators, filesystem) Tj ET
+BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 504.0 Tm (metadata, and every parser that consumes disk or user input. Add sanitizers and fuzz targets where) Tj ET
+BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 491.0 Tm (the host toolchain supports them.) Tj ET
+BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 476.0 Tm (3. M3 \227 VM fault and persistence tests. Exercise empty/full disks, invalid images, restart) Tj ET
+BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 463.0 Tm (persistence, interrupted writes, recovery, and corrupted copies. Ensure tests never touch the normal) Tj ET
+BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 450.0 Tm (user disk.) Tj ET
+BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 435.0 Tm (4. M4 \227 CI and build provenance. Build and test from a clean checkout, verify ISO contents, retain) Tj ET
+BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 422.0 Tm (useful logs, and record the source commit and toolchain for every release artifact.) Tj ET
+BT /F1 9.7 Tf 0.080 0.120 0.160 rg 1 0 0 1 48.0 402.0 Tm (Exit gate: pull requests run deterministic host and QEMU checks; failures identify the failed) Tj ET
+BT /F1 9.7 Tf 0.080 0.120 0.160 rg 1 0 0 1 48.0 388.5 Tm (scenario; data-disk tests use disposable images.) Tj ET
+BT /F2 14 Tf 0.080 0.280 0.400 rg 1 0 0 1 48.0 358.0 Tm (Stage 15 \227 Establish a modern VM boot foundation) Tj ET
+BT /F1 9.7 Tf 0.080 0.120 0.160 rg 1 0 0 1 48.0 331.0 Tm (Goal: migrate deliberately toward a maintainable 64-bit VM kernel while keeping a known-good boot) Tj ET
+BT /F1 9.7 Tf 0.080 0.120 0.160 rg 1 0 0 1 48.0 317.5 Tm (path available.) Tj ET
+BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 296.0 Tm (1. M1 \227 Boot path prototype. Build a separate x86_64 kernel image and boot it in QEMU with the) Tj ET
+BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 283.0 Tm (selected firmware profile. Do not replace the known-good release image yet.) Tj ET
+BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 268.0 Tm (2. M2 \227 Early platform and memory setup. Validate firmware-provided memory regions, reserve kernel) Tj ET
+BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 255.0 Tm (and device ranges, and initialize physical and virtual memory without assuming fixed addresses.) Tj ET
+BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 240.0 Tm (3. M3 \227 Exceptions and interrupt foundation. Add reliable exception reporting, a modern timer and) Tj ET
+BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 227.0 Tm (interrupt-controller path for the selected VM, and serial diagnostics that work when graphics fail.) Tj ET
+BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 212.0 Tm (4. M4 \227 Boot profile qualification. Exercise cold boot, reboot, low-memory failure, missing optional) Tj ET
+BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 199.0 Tm (devices, and ISO checksum/install instructions on the target QEMU profile.) Tj ET
+BT /F1 9.7 Tf 0.080 0.120 0.160 rg 1 0 0 1 48.0 179.0 Tm (Exit gate: the new kernel boots repeatably in the documented QEMU profile and fails safely with) Tj ET
+BT /F1 9.7 Tf 0.080 0.120 0.160 rg 1 0 0 1 48.0 165.5 Tm (useful diagnostics. Keep the 32-bit image available until feature parity and disk migration are) Tj ET
+BT /F1 9.7 Tf 0.080 0.120 0.160 rg 1 0 0 1 48.0 152.0 Tm (proven.) Tj ET
+BT /F2 14 Tf 0.080 0.280 0.400 rg 1 0 0 1 48.0 121.5 Tm (Stage 16 \227 Isolated processes and safe memory) Tj ET
 0.75 0.79 0.82 RG 48 35 m 547 35 l S
 BT /F1 8 Tf 0.380 0.420 0.460 rg 1 0 0 1 48.0 22.0 Tm (TinyOS VM-First Scaling Roadmap) Tj ET
 BT /F1 8 Tf 0.380 0.420 0.460 rg 1 0 0 1 515.0 22.0 Tm (2) Tj ET
@@ -122,50 +122,50 @@ endobj
 << /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents 10 0 R >>
 endobj
 10 0 obj
-<< /Length 6107 >>
+<< /Length 6094 >>
 stream
-BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 790.0 Tm (1. M1 \227 Per-process address spaces. Create, switch, inspect, and destroy independent address spaces) Tj ET
-BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 777.0 Tm (with explicit ownership and cleanup rules.) Tj ET
-BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 762.0 Tm (2. M2 \227 User/kernel boundary. Centralize checked copy-in/copy-out helpers, validate every syscall) Tj ET
-BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 749.0 Tm (argument and length, and test invalid, unmapped, and boundary-crossing pointers.) Tj ET
-BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 734.0 Tm (3. M3 \227 Process lifecycle and scheduling. Add process creation, exit status, wait/reap behavior,) Tj ET
-BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 721.0 Tm (resource limits, and a documented single-CPU scheduling model.) Tj ET
-BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 706.0 Tm (4. M4 \227 Isolation regression. Run multiple untrusted test apps that attempt invalid memory access,) Tj ET
-BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 693.0 Tm (malformed syscalls, resource exhaustion, and exit/restart loops; the kernel must remain responsive) Tj ET
-BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 680.0 Tm (and other processes must remain isolated.) Tj ET
-BT /F1 9.7 Tf 0.080 0.120 0.160 rg 1 0 0 1 48.0 660.0 Tm (Exit gate: hostile test applications cannot access kernel memory or another process's memory through) Tj ET
-BT /F1 9.7 Tf 0.080 0.120 0.160 rg 1 0 0 1 48.0 646.5 Tm (supported interfaces, and cleanup returns resources to the system.) Tj ET
-BT /F2 14 Tf 0.080 0.280 0.400 rg 1 0 0 1 48.0 616.0 Tm (Stage 17 \227 VM device and storage foundations) Tj ET
-BT /F1 9.7 Tf 0.080 0.120 0.160 rg 1 0 0 1 48.0 589.0 Tm (Goal: replace assumptions tied to one emulated device with checked interfaces and a small, explicit) Tj ET
-BT /F1 9.7 Tf 0.080 0.120 0.160 rg 1 0 0 1 48.0 575.5 Tm (VM device set.) Tj ET
-BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 554.0 Tm (1. M1 \227 Device discovery and driver boundaries. Harden PCI enumeration and define driver interfaces,) Tj ET
-BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 541.0 Tm (timeouts, error handling, and ownership for device I/O.) Tj ET
-BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 526.0 Tm (2. M2 \227 Block-device abstraction. Separate filesystem operations from IDE details; keep the existing) Tj ET
-BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 513.0 Tm (device as a compatibility path during migration.) Tj ET
-BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 498.0 Tm (3. M3 \227 Paravirtualized VM devices. Add and qualify a virtio block device in QEMU; add virtio) Tj ET
-BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 485.0 Tm (network only after the block and interrupt paths are stable.) Tj ET
-BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 470.0 Tm (4. M4 \227 Device failure behavior. Test missing, malformed, delayed, and failing devices. Boot without) Tj ET
-BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 457.0 Tm (optional devices and report unavailable features instead of hanging or corrupting memory.) Tj ET
-BT /F1 9.7 Tf 0.080 0.120 0.160 rg 1 0 0 1 48.0 437.0 Tm (Exit gate: the supported QEMU profile has a documented, automated device matrix and clean fallback) Tj ET
-BT /F1 9.7 Tf 0.080 0.120 0.160 rg 1 0 0 1 48.0 423.5 Tm (behavior. Other VM profiles remain experimental until they pass it.) Tj ET
-BT /F2 14 Tf 0.080 0.280 0.400 rg 1 0 0 1 48.0 393.0 Tm (Stage 18 \227 Durable files and disk upgrades) Tj ET
-BT /F1 9.7 Tf 0.080 0.120 0.160 rg 1 0 0 1 48.0 366.0 Tm (Goal: provide a filesystem suitable for repeated VM use, with explicit crash behavior and safe) Tj ET
-BT /F1 9.7 Tf 0.080 0.120 0.160 rg 1 0 0 1 48.0 352.5 Tm (upgrades.) Tj ET
-BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 331.0 Tm (1. M1 \227 Filesystem requirements and format design. Specify directories, file sizes, names, metadata,) Tj ET
-BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 318.0 Tm (limits, integrity checks, and upgrade compatibility before choosing an implementation.) Tj ET
-BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 303.0 Tm (2. M2 \227 Atomic updates and crash recovery. Ensure interrupted writes recover to a consistent old or) Tj ET
-BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 290.0 Tm (new state; test power-off at write boundaries using disposable images.) Tj ET
-BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 275.0 Tm (3. M3 \227 Migration and backup tools. Add versioned, tested migrations, disk checking, backup/restore) Tj ET
-BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 262.0 Tm (instructions, and refusal behavior for unsupported or damaged formats.) Tj ET
-BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 247.0 Tm (4. M4 \227 Storage stress and recovery. Test full disks, large files, many entries, repeated) Tj ET
-BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 234.0 Tm (create/rewrite/delete, corruption, and recovery across reboot and supported VM profiles.) Tj ET
-BT /F1 9.7 Tf 0.080 0.120 0.160 rg 1 0 0 1 48.0 214.0 Tm (Exit gate: documented data formats can be checked, backed up, restored, and upgraded without) Tj ET
-BT /F1 9.7 Tf 0.080 0.120 0.160 rg 1 0 0 1 48.0 200.5 Tm (silently formatting or discarding user data.) Tj ET
-BT /F2 14 Tf 0.080 0.280 0.400 rg 1 0 0 1 48.0 170.0 Tm (Stage 19 \227 Build a usable system environment) Tj ET
-BT /F1 9.7 Tf 0.080 0.120 0.160 rg 1 0 0 1 48.0 143.0 Tm (Goal: make TinyOS useful beyond shell demonstrations while keeping applications unprivileged by) Tj ET
-BT /F1 9.7 Tf 0.080 0.120 0.160 rg 1 0 0 1 48.0 129.5 Tm (default.) Tj ET
-BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 108.0 Tm (1. M1 \227 Stable application ABI. Version and document process startup, system calls, error reporting,) Tj ET
-BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 95.0 Tm (and file interfaces.) Tj ET
+BT /F1 9.7 Tf 0.080 0.120 0.160 rg 1 0 0 1 48.0 790.0 Tm (Goal: make user applications separate, bounded units that cannot read or corrupt kernel or) Tj ET
+BT /F1 9.7 Tf 0.080 0.120 0.160 rg 1 0 0 1 48.0 776.5 Tm (peer-process memory.) Tj ET
+BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 755.0 Tm (1. M1 \227 Per-process address spaces. Create, switch, inspect, and destroy independent address spaces) Tj ET
+BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 742.0 Tm (with explicit ownership and cleanup rules.) Tj ET
+BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 727.0 Tm (2. M2 \227 User/kernel boundary. Centralize checked copy-in/copy-out helpers, validate every syscall) Tj ET
+BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 714.0 Tm (argument and length, and test invalid, unmapped, and boundary-crossing pointers.) Tj ET
+BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 699.0 Tm (3. M3 \227 Process lifecycle and scheduling. Add process creation, exit status, wait/reap behavior,) Tj ET
+BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 686.0 Tm (resource limits, and a documented single-CPU scheduling model.) Tj ET
+BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 671.0 Tm (4. M4 \227 Isolation regression. Run multiple untrusted test apps that attempt invalid memory access,) Tj ET
+BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 658.0 Tm (malformed syscalls, resource exhaustion, and exit/restart loops; the kernel must remain responsive) Tj ET
+BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 645.0 Tm (and other processes must remain isolated.) Tj ET
+BT /F1 9.7 Tf 0.080 0.120 0.160 rg 1 0 0 1 48.0 625.0 Tm (Exit gate: hostile test applications cannot access kernel memory or another process's memory through) Tj ET
+BT /F1 9.7 Tf 0.080 0.120 0.160 rg 1 0 0 1 48.0 611.5 Tm (supported interfaces, and cleanup returns resources to the system.) Tj ET
+BT /F2 14 Tf 0.080 0.280 0.400 rg 1 0 0 1 48.0 581.0 Tm (Stage 17 \227 VM device and storage foundations) Tj ET
+BT /F1 9.7 Tf 0.080 0.120 0.160 rg 1 0 0 1 48.0 554.0 Tm (Goal: replace assumptions tied to one emulated device with checked interfaces and a small, explicit) Tj ET
+BT /F1 9.7 Tf 0.080 0.120 0.160 rg 1 0 0 1 48.0 540.5 Tm (VM device set.) Tj ET
+BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 519.0 Tm (1. M1 \227 Device discovery and driver boundaries. Harden PCI enumeration and define driver interfaces,) Tj ET
+BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 506.0 Tm (timeouts, error handling, and ownership for device I/O.) Tj ET
+BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 491.0 Tm (2. M2 \227 Block-device abstraction. Separate filesystem operations from IDE details; keep the existing) Tj ET
+BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 478.0 Tm (device as a compatibility path during migration.) Tj ET
+BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 463.0 Tm (3. M3 \227 Paravirtualized VM devices. Add and qualify a virtio block device in QEMU; add virtio) Tj ET
+BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 450.0 Tm (network only after the block and interrupt paths are stable.) Tj ET
+BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 435.0 Tm (4. M4 \227 Device failure behavior. Test missing, malformed, delayed, and failing devices. Boot without) Tj ET
+BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 422.0 Tm (optional devices and report unavailable features instead of hanging or corrupting memory.) Tj ET
+BT /F1 9.7 Tf 0.080 0.120 0.160 rg 1 0 0 1 48.0 402.0 Tm (Exit gate: the supported QEMU profile has a documented, automated device matrix and clean fallback) Tj ET
+BT /F1 9.7 Tf 0.080 0.120 0.160 rg 1 0 0 1 48.0 388.5 Tm (behavior. Other VM profiles remain experimental until they pass it.) Tj ET
+BT /F2 14 Tf 0.080 0.280 0.400 rg 1 0 0 1 48.0 358.0 Tm (Stage 18 \227 Durable files and disk upgrades) Tj ET
+BT /F1 9.7 Tf 0.080 0.120 0.160 rg 1 0 0 1 48.0 331.0 Tm (Goal: provide a filesystem suitable for repeated VM use, with explicit crash behavior and safe) Tj ET
+BT /F1 9.7 Tf 0.080 0.120 0.160 rg 1 0 0 1 48.0 317.5 Tm (upgrades.) Tj ET
+BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 296.0 Tm (1. M1 \227 Filesystem requirements and format design. Specify directories, file sizes, names, metadata,) Tj ET
+BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 283.0 Tm (limits, integrity checks, and upgrade compatibility before choosing an implementation.) Tj ET
+BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 268.0 Tm (2. M2 \227 Atomic updates and crash recovery. Ensure interrupted writes recover to a consistent old or) Tj ET
+BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 255.0 Tm (new state; test power-off at write boundaries using disposable images.) Tj ET
+BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 240.0 Tm (3. M3 \227 Migration and backup tools. Add versioned, tested migrations, disk checking, backup/restore) Tj ET
+BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 227.0 Tm (instructions, and refusal behavior for unsupported or damaged formats.) Tj ET
+BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 212.0 Tm (4. M4 \227 Storage stress and recovery. Test full disks, large files, many entries, repeated) Tj ET
+BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 199.0 Tm (create/rewrite/delete, corruption, and recovery across reboot and supported VM profiles.) Tj ET
+BT /F1 9.7 Tf 0.080 0.120 0.160 rg 1 0 0 1 48.0 179.0 Tm (Exit gate: documented data formats can be checked, backed up, restored, and upgraded without) Tj ET
+BT /F1 9.7 Tf 0.080 0.120 0.160 rg 1 0 0 1 48.0 165.5 Tm (silently formatting or discarding user data.) Tj ET
+BT /F2 14 Tf 0.080 0.280 0.400 rg 1 0 0 1 48.0 135.0 Tm (Stage 19 \227 Build a usable system environment) Tj ET
+BT /F1 9.7 Tf 0.080 0.120 0.160 rg 1 0 0 1 48.0 108.0 Tm (Goal: make TinyOS useful beyond shell demonstrations while keeping applications unprivileged by) Tj ET
+BT /F1 9.7 Tf 0.080 0.120 0.160 rg 1 0 0 1 48.0 94.5 Tm (default.) Tj ET
 0.75 0.79 0.82 RG 48 35 m 547 35 l S
 BT /F1 8 Tf 0.380 0.420 0.460 rg 1 0 0 1 48.0 22.0 Tm (TinyOS VM-First Scaling Roadmap) Tj ET
 BT /F1 8 Tf 0.380 0.420 0.460 rg 1 0 0 1 515.0 22.0 Tm (3) Tj ET
@@ -175,51 +175,51 @@ endobj
 << /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents 12 0 R >>
 endobj
 12 0 obj
-<< /Length 6427 >>
+<< /Length 6356 >>
 stream
-BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 790.0 Tm (2. M2 \227 Core user-space services. Add a system startup process, process supervision, logging,) Tj ET
-BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 777.0 Tm (configuration, and essential command-line tools.) Tj ET
-BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 762.0 Tm (3. M3 \227 Application delivery. Define a package or app bundle format, install/remove/upgrade) Tj ET
-BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 749.0 Tm (behavior, dependency checks, and rollback. Verify downloaded or imported app integrity.) Tj ET
-BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 734.0 Tm (4. M4 \227 Interactive VM session. Improve the desktop or terminal experience for the chosen use case,) Tj ET
-BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 721.0 Tm (including input, display resizing, and graceful shutdown; treat audio and advanced graphics as) Tj ET
-BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 708.0 Tm (optional until qualified.) Tj ET
-BT /F1 9.7 Tf 0.080 0.120 0.160 rg 1 0 0 1 48.0 688.0 Tm (Exit gate: a user can boot the ISO, complete first-run setup, launch and remove supported) Tj ET
-BT /F1 9.7 Tf 0.080 0.120 0.160 rg 1 0 0 1 48.0 674.5 Tm (applications, preserve data across reboots, and recover from a failed app update.) Tj ET
-BT /F2 14 Tf 0.080 0.280 0.400 rg 1 0 0 1 48.0 644.0 Tm (Stage 20 \227 Security, accounts, and networking) Tj ET
-BT /F1 9.7 Tf 0.080 0.120 0.160 rg 1 0 0 1 48.0 617.0 Tm (Goal: replace demo-grade controls with a documented security model for the declared VM threat model.) Tj ET
-BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 595.5 Tm (1. M1 \227 Threat model and least privilege. Identify trusted components, attacker capabilities,) Tj ET
-BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 582.5 Tm (sensitive assets, privilege transitions, and deliberate exclusions.) Tj ET
-BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 567.5 Tm (2. M2 \227 Kernel and process defenses. Enforce writable/executable separation, stack and heap) Tj ET
-BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 554.5 Tm (protections where available, strict user-memory boundaries, capability or permission checks, and) Tj ET
-BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 541.5 Tm (safe handling of untrusted files.) Tj ET
-BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 526.5 Tm (3. M3 \227 Account and secret handling. Use a cryptographically strong random source, reviewed password) Tj ET
-BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 513.5 Tm (derivation parameters, secure reset procedures, and clear limits. Do not claim host-grade protection) Tj ET
-BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 500.5 Tm (until independently reviewed.) Tj ET
-BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 485.5 Tm (4. M4 \227 Network safety. Define the supported protocols and services, bound all packet parsing, test) Tj ET
-BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 472.5 Tm (malformed traffic, isolate applications' network access, and use a maintained TLS implementation) Tj ET
-BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 459.5 Tm (before sending credentials over a network.) Tj ET
-BT /F1 9.7 Tf 0.080 0.120 0.160 rg 1 0 0 1 48.0 439.5 Tm (Exit gate: a published threat model maps each security claim to a test or review. Unsupported) Tj ET
-BT /F1 9.7 Tf 0.080 0.120 0.160 rg 1 0 0 1 48.0 426.0 Tm (protections are called out plainly in the release notes.) Tj ET
-BT /F2 14 Tf 0.080 0.280 0.400 rg 1 0 0 1 48.0 395.5 Tm (Stage 21 \227 Updates and release operations) Tj ET
-BT /F1 9.7 Tf 0.080 0.120 0.160 rg 1 0 0 1 48.0 368.5 Tm (Goal: ship VM releases that can be verified, installed, recovered, and maintained.) Tj ET
-BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 347.0 Tm (1. M1 \227 Signed release artifacts. Sign ISO and update metadata, publish checksums and build) Tj ET
-BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 334.0 Tm (provenance, and document independent verification.) Tj ET
-BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 319.0 Tm (2. M2 \227 Safe update and rollback. Update the VM boot image without touching the host; preserve or) Tj ET
-BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 306.0 Tm (migrate the separate data disk with backup and rollback paths.) Tj ET
-BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 291.0 Tm (3. M3 \227 Support and vulnerability process. Publish supported-version lifetime, security contact,) Tj ET
-BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 278.0 Tm (issue triage, severity policy, and a way to distribute fixes.) Tj ET
-BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 263.0 Tm (4. M4 \227 Release candidate operations. Run clean-install, upgrade, rollback, recovery, VM matrix, and) Tj ET
-BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 250.0 Tm (long-running stability checks on release candidates; publish known issues and recovery instructions.) Tj ET
-BT /F1 9.7 Tf 0.080 0.120 0.160 rg 1 0 0 1 48.0 230.0 Tm (Exit gate: a user can verify a release, install it in a new VM, upgrade an existing VM, and recover) Tj ET
-BT /F1 9.7 Tf 0.080 0.120 0.160 rg 1 0 0 1 48.0 216.5 Tm (to a known-good release without risking the host or losing data silently.) Tj ET
-BT /F2 14 Tf 0.080 0.280 0.400 rg 1 0 0 1 48.0 186.0 Tm (Stage 22 \227 Production qualification for the declared VM target) Tj ET
-BT /F1 9.7 Tf 0.080 0.120 0.160 rg 1 0 0 1 48.0 159.0 Tm (Goal: decide whether TinyOS is dependable enough for a narrowly defined production use case.) Tj ET
-BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 137.5 Tm (1. M1 \227 Independent code and security review. Review boot, memory management, syscalls, storage,) Tj ET
-BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 124.5 Tm (network parsing, update path, and release pipeline; track findings to resolution or documented risk) Tj ET
-BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 111.5 Tm (acceptance.) Tj ET
-BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 96.5 Tm (2. M2 \227 Reliability qualification. Complete sustained boot/use/reboot testing, filesystem power-loss) Tj ET
-BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 83.5 Tm (testing, resource exhaustion testing, and all supported VM profiles with reproducible logs.) Tj ET
+BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 790.0 Tm (1. M1 \227 Stable application ABI. Version and document process startup, system calls, error reporting,) Tj ET
+BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 777.0 Tm (and file interfaces.) Tj ET
+BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 762.0 Tm (2. M2 \227 Core user-space services. Add a system startup process, process supervision, logging,) Tj ET
+BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 749.0 Tm (configuration, and essential command-line tools.) Tj ET
+BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 734.0 Tm (3. M3 \227 Application delivery. Define a package or app bundle format, install/remove/upgrade) Tj ET
+BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 721.0 Tm (behavior, dependency checks, and rollback. Verify downloaded or imported app integrity.) Tj ET
+BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 706.0 Tm (4. M4 \227 Interactive VM session. Improve the desktop or terminal experience for the chosen use case,) Tj ET
+BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 693.0 Tm (including input, display resizing, and graceful shutdown; treat audio and advanced graphics as) Tj ET
+BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 680.0 Tm (optional until qualified.) Tj ET
+BT /F1 9.7 Tf 0.080 0.120 0.160 rg 1 0 0 1 48.0 660.0 Tm (Exit gate: a user can boot the ISO, complete first-run setup, launch and remove supported) Tj ET
+BT /F1 9.7 Tf 0.080 0.120 0.160 rg 1 0 0 1 48.0 646.5 Tm (applications, preserve data across reboots, and recover from a failed app update.) Tj ET
+BT /F2 14 Tf 0.080 0.280 0.400 rg 1 0 0 1 48.0 616.0 Tm (Stage 20 \227 Security, accounts, and networking) Tj ET
+BT /F1 9.7 Tf 0.080 0.120 0.160 rg 1 0 0 1 48.0 589.0 Tm (Goal: replace demo-grade controls with a documented security model for the declared VM threat model.) Tj ET
+BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 567.5 Tm (1. M1 \227 Threat model and least privilege. Identify trusted components, attacker capabilities,) Tj ET
+BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 554.5 Tm (sensitive assets, privilege transitions, and deliberate exclusions.) Tj ET
+BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 539.5 Tm (2. M2 \227 Kernel and process defenses. Enforce writable/executable separation, stack and heap) Tj ET
+BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 526.5 Tm (protections where available, strict user-memory boundaries, capability or permission checks, and) Tj ET
+BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 513.5 Tm (safe handling of untrusted files.) Tj ET
+BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 498.5 Tm (3. M3 \227 Account and secret handling. Use a cryptographically strong random source, reviewed password) Tj ET
+BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 485.5 Tm (derivation parameters, secure reset procedures, and clear limits. Do not claim host-grade protection) Tj ET
+BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 472.5 Tm (until independently reviewed.) Tj ET
+BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 457.5 Tm (4. M4 \227 Network safety. Define the supported protocols and services, bound all packet parsing, test) Tj ET
+BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 444.5 Tm (malformed traffic, isolate applications' network access, and use a maintained TLS implementation) Tj ET
+BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 431.5 Tm (before sending credentials over a network.) Tj ET
+BT /F1 9.7 Tf 0.080 0.120 0.160 rg 1 0 0 1 48.0 411.5 Tm (Exit gate: a published threat model maps each security claim to a test or review. Unsupported) Tj ET
+BT /F1 9.7 Tf 0.080 0.120 0.160 rg 1 0 0 1 48.0 398.0 Tm (protections are called out plainly in the release notes.) Tj ET
+BT /F2 14 Tf 0.080 0.280 0.400 rg 1 0 0 1 48.0 367.5 Tm (Stage 21 \227 Updates and release operations) Tj ET
+BT /F1 9.7 Tf 0.080 0.120 0.160 rg 1 0 0 1 48.0 340.5 Tm (Goal: ship VM releases that can be verified, installed, recovered, and maintained.) Tj ET
+BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 319.0 Tm (1. M1 \227 Signed release artifacts. Sign ISO and update metadata, publish checksums and build) Tj ET
+BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 306.0 Tm (provenance, and document independent verification.) Tj ET
+BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 291.0 Tm (2. M2 \227 Safe update and rollback. Update the VM boot image without touching the host; preserve or) Tj ET
+BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 278.0 Tm (migrate the separate data disk with backup and rollback paths.) Tj ET
+BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 263.0 Tm (3. M3 \227 Support and vulnerability process. Publish supported-version lifetime, security contact,) Tj ET
+BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 250.0 Tm (issue triage, severity policy, and a way to distribute fixes.) Tj ET
+BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 235.0 Tm (4. M4 \227 Release candidate operations. Run clean-install, upgrade, rollback, recovery, VM matrix, and) Tj ET
+BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 222.0 Tm (long-running stability checks on release candidates; publish known issues and recovery instructions.) Tj ET
+BT /F1 9.7 Tf 0.080 0.120 0.160 rg 1 0 0 1 48.0 202.0 Tm (Exit gate: a user can verify a release, install it in a new VM, upgrade an existing VM, and recover) Tj ET
+BT /F1 9.7 Tf 0.080 0.120 0.160 rg 1 0 0 1 48.0 188.5 Tm (to a known-good release without risking the host or losing data silently.) Tj ET
+BT /F2 14 Tf 0.080 0.280 0.400 rg 1 0 0 1 48.0 158.0 Tm (Stage 22 \227 Production qualification for the declared VM target) Tj ET
+BT /F1 9.7 Tf 0.080 0.120 0.160 rg 1 0 0 1 48.0 131.0 Tm (Goal: decide whether TinyOS is dependable enough for a narrowly defined production use case.) Tj ET
+BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 109.5 Tm (1. M1 \227 Independent code and security review. Review boot, memory management, syscalls, storage,) Tj ET
+BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 96.5 Tm (network parsing, update path, and release pipeline; track findings to resolution or documented risk) Tj ET
+BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 83.5 Tm (acceptance.) Tj ET
 0.75 0.79 0.82 RG 48 35 m 547 35 l S
 BT /F1 8 Tf 0.380 0.420 0.460 rg 1 0 0 1 48.0 22.0 Tm (TinyOS VM-First Scaling Roadmap) Tj ET
 BT /F1 8 Tf 0.380 0.420 0.460 rg 1 0 0 1 515.0 22.0 Tm (4) Tj ET
@@ -229,30 +229,32 @@ endobj
 << /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents 14 0 R >>
 endobj
 14 0 obj
-<< /Length 3166 >>
+<< /Length 3492 >>
 stream
-BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 790.0 Tm (3. M3 \227 User-facing acceptance. Have people unfamiliar with the project install the ISO into a VM,) Tj ET
-BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 777.0 Tm (follow first-run and recovery documentation, and complete the target workflows without developer) Tj ET
-BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 764.0 Tm (assistance.) Tj ET
-BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 749.0 Tm (4. M4 \227 Release decision. Publish a supported-platform list, security and reliability notes,) Tj ET
-BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 736.0 Tm (maintenance commitment, known limitations, and a go/no-go decision for the specific production use) Tj ET
-BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 723.0 Tm (case.) Tj ET
-BT /F1 9.7 Tf 0.080 0.120 0.160 rg 1 0 0 1 48.0 703.0 Tm (Exit gate: only declare production readiness for the tested VM profiles and use cases after all) Tj ET
-BT /F1 9.7 Tf 0.080 0.120 0.160 rg 1 0 0 1 48.0 689.5 Tm (critical issues are fixed, high-risk exceptions are disclosed, recovery is proven, and someone is) Tj ET
-BT /F1 9.7 Tf 0.080 0.120 0.160 rg 1 0 0 1 48.0 676.0 Tm (committed to maintaining updates. This is not a claim that every possible defect has been) Tj ET
-BT /F1 9.7 Tf 0.080 0.120 0.160 rg 1 0 0 1 48.0 662.5 Tm (eliminated.) Tj ET
-BT /F2 14 Tf 0.080 0.280 0.400 rg 1 0 0 1 48.0 632.0 Tm (Release labels) Tj ET
-BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 605.0 Tm (\225 Experimental: features are changing; expect gaps and back up virtual disks.) Tj ET
-BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 590.0 Tm (\225 Preview: the declared VM profile and main user workflows have automated regression coverage; data) Tj ET
-BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 577.0 Tm (migration and recovery are tested.) Tj ET
-BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 562.0 Tm (\225 Release candidate: intended behavior is frozen; only fixes are accepted while qualification runs.) Tj ET
-BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 547.0 Tm (\225 Production for a named VM profile: Stage 22 exit gate is met and a maintenance plan exists. The) Tj ET
-BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 534.0 Tm (label must name the tested profile and limitations.) Tj ET
-BT /F2 14 Tf 0.080 0.280 0.400 rg 1 0 0 1 48.0 505.0 Tm (Practical sequencing) Tj ET
-BT /F1 9.7 Tf 0.080 0.120 0.160 rg 1 0 0 1 48.0 478.0 Tm (Do not implement every stage at once. Complete Stage 13 first, then use its decisions to order the) Tj ET
-BT /F1 9.7 Tf 0.080 0.120 0.160 rg 1 0 0 1 48.0 464.5 Tm (rest. Maintain a bootable ISO and a disposable data disk for every change. Keep feature work behind) Tj ET
-BT /F1 9.7 Tf 0.080 0.120 0.160 rg 1 0 0 1 48.0 451.0 Tm (tests, and do not enable SMP, broader VM support, or production claims until their prerequisites and) Tj ET
-BT /F1 9.7 Tf 0.080 0.120 0.160 rg 1 0 0 1 48.0 437.5 Tm (acceptance gates pass.) Tj ET
+BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 790.0 Tm (2. M2 \227 Reliability qualification. Complete sustained boot/use/reboot testing, filesystem power-loss) Tj ET
+BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 777.0 Tm (testing, resource exhaustion testing, and all supported VM profiles with reproducible logs.) Tj ET
+BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 762.0 Tm (3. M3 \227 User-facing acceptance. Have people unfamiliar with the project install the ISO into a VM,) Tj ET
+BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 749.0 Tm (follow first-run and recovery documentation, and complete the target workflows without developer) Tj ET
+BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 736.0 Tm (assistance.) Tj ET
+BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 721.0 Tm (4. M4 \227 Release decision. Publish a supported-platform list, security and reliability notes,) Tj ET
+BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 708.0 Tm (maintenance commitment, known limitations, and a go/no-go decision for the specific production use) Tj ET
+BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 695.0 Tm (case.) Tj ET
+BT /F1 9.7 Tf 0.080 0.120 0.160 rg 1 0 0 1 48.0 675.0 Tm (Exit gate: only declare production readiness for the tested VM profiles and use cases after all) Tj ET
+BT /F1 9.7 Tf 0.080 0.120 0.160 rg 1 0 0 1 48.0 661.5 Tm (critical issues are fixed, high-risk exceptions are disclosed, recovery is proven, and someone is) Tj ET
+BT /F1 9.7 Tf 0.080 0.120 0.160 rg 1 0 0 1 48.0 648.0 Tm (committed to maintaining updates. This is not a claim that every possible defect has been) Tj ET
+BT /F1 9.7 Tf 0.080 0.120 0.160 rg 1 0 0 1 48.0 634.5 Tm (eliminated.) Tj ET
+BT /F2 14 Tf 0.080 0.280 0.400 rg 1 0 0 1 48.0 604.0 Tm (Release labels) Tj ET
+BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 577.0 Tm (\225 Experimental: features are changing; expect gaps and back up virtual disks.) Tj ET
+BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 562.0 Tm (\225 Preview: the declared VM profile and main user workflows have automated regression coverage; data) Tj ET
+BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 549.0 Tm (migration and recovery are tested.) Tj ET
+BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 534.0 Tm (\225 Release candidate: intended behavior is frozen; only fixes are accepted while qualification runs.) Tj ET
+BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 519.0 Tm (\225 Production for a named VM profile: Stage 22 exit gate is met and a maintenance plan exists. The) Tj ET
+BT /F1 9.5 Tf 0.080 0.120 0.160 rg 1 0 0 1 61.0 506.0 Tm (label must name the tested profile and limitations.) Tj ET
+BT /F2 14 Tf 0.080 0.280 0.400 rg 1 0 0 1 48.0 477.0 Tm (Practical sequencing) Tj ET
+BT /F1 9.7 Tf 0.080 0.120 0.160 rg 1 0 0 1 48.0 450.0 Tm (Do not implement every stage at once. Complete Stage 13 first, then use its decisions to order the) Tj ET
+BT /F1 9.7 Tf 0.080 0.120 0.160 rg 1 0 0 1 48.0 436.5 Tm (rest. Maintain a bootable ISO and a disposable data disk for every change. Keep feature work behind) Tj ET
+BT /F1 9.7 Tf 0.080 0.120 0.160 rg 1 0 0 1 48.0 423.0 Tm (tests, and do not enable SMP, broader VM support, or production claims until their prerequisites and) Tj ET
+BT /F1 9.7 Tf 0.080 0.120 0.160 rg 1 0 0 1 48.0 409.5 Tm (acceptance gates pass.) Tj ET
 0.75 0.79 0.82 RG 48 35 m 547 35 l S
 BT /F1 8 Tf 0.380 0.420 0.460 rg 1 0 0 1 48.0 22.0 Tm (TinyOS VM-First Scaling Roadmap) Tj ET
 BT /F1 8 Tf 0.380 0.420 0.460 rg 1 0 0 1 515.0 22.0 Tm (5) Tj ET
@@ -269,14 +271,14 @@ xref
 0000000482 00000 n 
 0000006666 00000 n 
 0000006802 00000 n 
-0000013031 00000 n 
-0000013168 00000 n 
-0000019327 00000 n 
-0000019465 00000 n 
-0000025944 00000 n 
-0000026082 00000 n 
+0000013090 00000 n 
+0000013227 00000 n 
+0000019373 00000 n 
+0000019511 00000 n 
+0000025919 00000 n 
+0000026057 00000 n 
 trailer
 << /Size 15 /Root 1 0 R /Info << /Title (TinyOS VM-First Scaling Roadmap) >> >>
 startxref
-29300
+29601
 %%EOF
