@@ -62,6 +62,10 @@ Run `make test` to execute the host-side ELF32 parser tests and heap allocator t
 
 Follow [`docs/vm-setup.md`](docs/vm-setup.md) to boot TinyOS in QEMU, verify a downloaded ISO checksum, and keep the boot ISO separate from the persistent writable data disk. Pushing a version tag such as `v0.1.0` builds and verifies the ISO, then creates a draft GitHub Release with `tinyos.iso` and its SHA-256 checksum. The release remains a draft until a maintainer reviews and publishes it.
 
+## Limits, recovery, and bug reports
+
+Review [`docs/limits-and-recovery.md`](docs/limits-and-recovery.md) before experimenting with the persistent disk. It documents supported VM profiles, filesystem and security limits, safe backup/reset steps, the confirmed orphan-cluster recovery path, and software versus filesystem version numbers. Report problems with the **TinyOS bug report** form; include the release/commit, VM profile, exact steps, expected and actual results, and sanitized serial output. Do not attach passwords, private data, or your normal disk image.
+
 ## Build and run
 
 From the project root in Ubuntu:
@@ -253,6 +257,7 @@ For Stage 2, Milestone 1, run `taskinfo` at the TinyOS prompt. It should report 
 62. (Stage 12, Milestone 1 — Complete; verified in QEMU) Document one canonical Ubuntu build-and-boot path and ensure generated build, ISO, and persistent disk images stay out of version control. `make -B serial-run` rebuilt the ISO and reached the TinyOS login prompt; Git ignore checks confirmed build outputs and persistent disk images are untracked.
 63. (Stage 12, Milestone 2 — Complete; verified in Ubuntu/QEMU) Add host-side ELF parser and heap allocator tests, a `make check` target for tests plus a forced ISO rebuild, and GitHub Actions automation. `make check` completed, the ISO booted in QEMU, and `fsck` reported zero errors and no orphaned clusters. Filesystem integrity remains a booted-disk check.
 64. (Stage 12, Milestone 3 — In progress) Document QEMU and experimental VirtualBox setup, explain boot ISO versus persistent data disk, and build draft GitHub Releases containing a checked bootable ISO and SHA-256 checksum when a version tag is pushed.
+65. (Stage 12, Milestone 4 — In progress) Document supported profiles and known limits, safe backup/reset and filesystem recovery, separate software and filesystem versioning, and a privacy-safe bug reporting checklist and issue form.
 
 ## License
 

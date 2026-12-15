@@ -1,0 +1,59 @@
+name: TinyOS bug report
+description: Report a reproducible TinyOS problem
+title: "[bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: >-
+        Please remove passwords and private data from all output. Never attach
+        your normal data disk image. Use the disposable recovery disk for
+        filesystem reports.
+  - type: input
+    id: version
+    attributes:
+      label: TinyOS version or commit
+      description: Release tag (for example v0.1.0) or source commit hash.
+      placeholder: v0.1.0 or commit hash
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Host and VM environment
+      description: Host OS, VM, and profile (serial-run, compat-run, or no-net-run).
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to reproduce
+      description: Include exact commands or input and whether it happens every time.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant output
+      description: Paste sanitized serial output or add a screenshot without credentials/private data.
+      render: text
+  - type: checkboxes
+    id: data-safety
+    attributes:
+      label: Data safety
+      options:
+        - label: I removed credentials/private data and did not attach my normal data disk image.
+          required: true
